@@ -1,11 +1,11 @@
 param([string]$Executable)
 $ErrorActionPreference='Stop'
 $taskRoot=Split-Path -Parent $MyInvocation.MyCommand.Path
-if(-not $Executable){$Executable=Join-Path $taskRoot 'release\portable\CodexAccountDock.exe'}
+if(-not $Executable){$Executable=Join-Path $taskRoot 'release\portable\CodexDock.exe'}
 $taskExe=(Resolve-Path -LiteralPath $Executable).Path
 $taskQa=Join-Path $taskRoot 'qa\offline-current'
 New-Item -ItemType Directory -Path $taskQa -Force | Out-Null
-$taskCopy=Join-Path $taskQa 'CodexAccountDock.exe'
+$taskCopy=Join-Path $taskQa 'CodexDock.exe'
 Copy-Item -LiteralPath $taskExe -Destination $taskCopy -Force
 $taskBin=Split-Path -Parent $taskExe
 foreach($library in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','runtimes')) {if(Test-Path -LiteralPath (Join-Path $taskBin $library)){Copy-Item -LiteralPath (Join-Path $taskBin $library) -Destination $taskQa -Recurse -Force}}

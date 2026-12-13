@@ -1,11 +1,11 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $output = Join-Path $root 'bin'
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { $compiler = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $compileArguments = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', '/warn:4', '/langversion:5',
-    "/out:$output\CodexAccountDock.exe", "/win32icon:$root\assets\app.ico", "/win32manifest:$root\app.manifest",
+    "/out:$output\CodexDock.exe", "/win32icon:$root\assets\app.ico", "/win32manifest:$root\app.manifest",
     '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll', '/reference:System.Web.Extensions.dll',
     '/reference:System.Net.Http.dll', '/reference:System.Security.dll', '/reference:System.Management.dll',
@@ -30,5 +30,5 @@ $compileArguments += "/resource:$root\assets\v3-wordmark.png,CodexAccountDock.V3
 $compileArguments += @("$root\WorkspaceTools.cs", "/reference:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Microsoft.VisualBasic.dll")
 & $compiler $compileArguments
 if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" }
-Write-Host "Built $output\CodexAccountDock.exe"
+Write-Host "Built $output\CodexDock.exe"
 

@@ -19,8 +19,10 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("3.0.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.0.4.0")]
+[assembly: System.Reflection.AssemblyTitle("CodexDock")]
+[assembly: System.Reflection.AssemblyProduct("CodexDock")]
+[assembly: System.Reflection.AssemblyVersion("3.0.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.5.0")]
 
 namespace CodexAccountDock
 {
@@ -976,7 +978,7 @@ namespace CodexAccountDock
 
             tray = new NotifyIcon();
             tray.Icon = appIcon;
-            tray.Text = "Codex 账号切换";
+            tray.Text = "CodexDock";
             tray.Visible = true;
             tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) TogglePopup(Cursor.Position); };
 
@@ -1895,8 +1897,8 @@ namespace CodexAccountDock
             this.store = store;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
             FormBorderStyle = FormBorderStyle.None;
-            Text = "Codex Account Dock";
-            AccessibleName = "Codex Account Dock";
+            Text = "CodexDock";
+            AccessibleName = "CodexDock";
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;

@@ -293,7 +293,7 @@ namespace CodexAccountDock
             DynamicBackground.Attach(this);
             AutoScaleMode = AutoScaleMode.Dpi;
             Text = DashboardNative.WindowTitle;
-            AccessibleName = "Codex Account Dock 账户仪表盘";
+            AccessibleName = "CodexDock 账户仪表盘";
             BackColor = Palette.Background;
             ForeColor = Palette.Ink;
             Font = Palette.Font(9, false);
@@ -323,7 +323,7 @@ namespace CodexAccountDock
                 using(LinearGradientBrush shade=new LinearGradientBrush(header.ClientRectangle,Color.FromArgb(ThemeSelection.Current=="custom"?0:50,20,30,46),Color.Transparent,90f))
                     e.Graphics.FillRectangle(shade,header.ClientRectangle);
             };
-            Label brand = new SpacedHeaderLabel {Text="ACCOUNT DOCK",BackColor=Color.Transparent,ForeColor=Palette.Accents[0]};
+            Label brand = new SpacedHeaderLabel {Text="CodexDock",BackColor=Color.Transparent,ForeColor=Palette.Accents[0]};
             brand.Font=new Font("Times New Roman",10,FontStyle.Bold);
             brand.SetBounds(30, 22, 265, 22);
             header.Controls.Add(brand);
@@ -2046,7 +2046,7 @@ namespace CodexAccountDock
 
     internal static class DashboardNative
     {
-        public const string WindowTitle = "Codex Account Dock · 账户仪表盘";
+        public const string WindowTitle = "CodexDock · 账户仪表盘";
         public const int OpenMessage = 0x8011;
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string className, string title);
         [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);

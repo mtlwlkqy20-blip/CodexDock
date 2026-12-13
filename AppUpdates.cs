@@ -25,8 +25,8 @@ namespace CodexAccountDock
         private static int ScalePixels(int pixels,float scale)
         {return (int)Math.Round(pixels*scale);}
 
-        internal const string Repository="https://github.com/mtlwlkqy20-blip/CodexAccountDock";
-        private const string Endpoint="https://api.github.com/repos/mtlwlkqy20-blip/CodexAccountDock/releases/latest";
+        internal const string Repository="https://github.com/mtlwlkqy20-blip/CodexDock";
+        private const string Endpoint="https://api.github.com/repos/mtlwlkqy20-blip/CodexDock/releases/latest";
         internal static readonly Version Current=typeof(AppUpdates).Assembly.GetName().Version;
         private static UpdateWindow window;
         internal static string Edition {
@@ -64,7 +64,7 @@ namespace CodexAccountDock
             if(root==null || JsonUtil.Value(root,"draft") as bool? == true || JsonUtil.Value(root,"prerelease") as bool? == true)throw new InvalidDataException("未找到正式发布版本");
             string tag=JsonUtil.Text(root,"tag_name");Version version;
             if(!tag.StartsWith("v",StringComparison.Ordinal) || !Version.TryParse(tag.Substring(1),out version))throw new InvalidDataException("版本号无法识别");
-            string name="CodexAccountDock-"+tag+"-"+edition+"-Setup.exe";
+            string name="CodexDock-"+tag+"-"+edition+"-Setup.exe";
             var assets=JsonUtil.Value(root,"assets") as System.Collections.IEnumerable;
             if(assets==null)throw new InvalidDataException("发行版缺少下载文件");
             var matches=assets.Cast<object>().Select(JsonUtil.Dict).Where(a=>a!=null && JsonUtil.Text(a,"name")==name).ToArray();
@@ -120,7 +120,7 @@ namespace CodexAccountDock
         private static async Task<string> Download(Release release,Action<long> progress,CancellationToken token,string folder=null)
         {
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-            if(folder==null)folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexAccountDock","Updates");
+            if(folder==null)folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexDock","Updates");
             Directory.CreateDirectory(folder);
             string ready=Path.Combine(folder,release.Name),part=ready+".part";
             if(await Verify(ready,release))return ready;
@@ -136,7 +136,7 @@ namespace CodexAccountDock
                     for(int redirect=0;redirect<6;redirect++) {
                         if(!Allowed(uri))throw new InvalidDataException("更新下载跳转地址无效");
                         using(var request=new HttpRequestMessage(HttpMethod.Get,uri)) {
-                            request.Headers.UserAgent.ParseAdd("CodexAccountDock-Updater/1.0");
+                            request.Headers.UserAgent.ParseAdd("CodexDock-Updater/1.0");
                             if(offset>0)request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
                             using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,deadline.Token))
                             using(var abort=deadline.Token.Register(delegate {response.Dispose();})) {
@@ -584,7 +584,7 @@ namespace CodexAccountDock
         internal static int SelfTest()
         {
             try {
-                string name="CodexAccountDock-v9.0.0-"+Edition+"-Setup.exe";
+                string name="CodexDock-v9.0.0-"+Edition+"-Setup.exe";
                 string json="{\"tag_name\":\"v9.0.0\",\"assets\":[{\"name\":\""+name+"\",\"size\":123,\"digest\":\"sha256:"+new string('a',64)+"\",\"browser_download_url\":\""+Repository+"/releases/download/v9.0.0/"+name+"\"}]}";
                 if(Parse(json,Edition).Version!=new Version(9,0,0))throw new Exception("Version parsing");
                 bool rejected=false;try{Parse(json.Replace("sha256:","md5:"),Edition);}catch(InvalidDataException){rejected=true;}if(!rejected)throw new Exception("Missing checksum accepted");

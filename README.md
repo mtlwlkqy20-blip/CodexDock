@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/cover.png" alt="CodexAccountDock 紫水晶白龙宣传封面" width="100%">
+  <img src="docs/cover.png" alt="CodexDock 紫水晶白龙宣传封面" width="100%">
   <p><strong>Windows 本地 Codex 账号助手</strong></p>
   <p>
     <a href="#download">下载与安装</a> ·
@@ -9,7 +9,7 @@
   </p>
 </div>
 
-CodexAccountDock 将多账号切换、额度与订阅查询、本地会话和项目入口集中在一个 Windows 托盘应用中。支持简洁与详细视图、白龙、山河与四季主题，以及自定义背景与玻璃外观。
+CodexDock 将多账号切换、额度与订阅查询、本地会话和项目入口集中在一个 Windows 托盘应用中。支持简洁与详细视图、白龙、山河与四季主题，以及自定义背景与玻璃外观。
 
 <a id="features"></a>
 
@@ -81,23 +81,25 @@ CodexAccountDock 将多账号切换、额度与订阅查询、本地会话和项
 
 ## 下载与安装
 
-v3.0.4 的 **软件设置** 集中管理开机自启、外观、检查更新和本机文件。设置窗与主界面等高，支持在外观页直接切换白龙、山河与四季主题。更新页显示 GitHub 正式版说明，支持下载、暂停、继续和校验后安装。开启自动检查后，启动时发现新版本会提醒，下载由用户开始。刷新时优先显示额度，重置卡、订阅和 Token 信息随后补齐。
+**旧版升级**　仓库和程序已更名为 CodexDock。旧版会校验原下载地址，请手动下载同一版本类型的安装包，从托盘退出旧程序，备份 data 后覆盖安装到原目录。之后使用 CodexDock 快捷方式启动。
+
+v3.0.5 的 **软件设置** 集中管理开机自启、外观、检查更新和本机文件。设置窗与主界面等高，支持在外观页直接切换白龙、山河与四季主题。更新页显示 GitHub 正式版说明，支持下载、暂停、继续和校验后安装。开启自动检查后，启动时发现新版本会提醒，下载由用户开始。刷新时优先显示额度，重置卡、订阅和 Token 信息随后补齐。
 
 > **历史安装器检测记录**
-> v3.0.0 的两个 `Setup.exe` 曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见[发行说明](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)。
+> v3.0.0 的两个 `Setup.exe` 曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见[发行说明](https://github.com/mtlwlkqy20-blip/CodexDock/releases/tag/v3.0.5)。
 
-打开 [V3.0.4 发行页](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)，按是否需要桌宠入口选择版本。两个版本均包含上面的账号、查询、会话和项目功能。
+打开 [V3.0.5 发行页](https://github.com/mtlwlkqy20-blip/CodexDock/releases/tag/v3.0.5)，按是否需要桌宠入口选择版本。两个版本均包含上面的账号、查询、会话和项目功能。
 
 | 版本 | 包含内容 | 安装器 | 便携版 |
 | --- | --- | --- | --- |
-| **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Standard-portable.zip) |
-| **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Pet-portable.zip) |
+| **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-portable.zip) |
+| **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-portable.zip) |
 
 Pet 版的安装版与便携版均包含白龙桌宠 1.9.0 轻量安装器，完整安装或解压后，点击 **Codex 桌宠 → 安装内置桌宠** 完成安装与自动关联。各文件的 SHA256 见发行页中的 `SHA256SUMS.txt`，可用于核对下载是否完整。
 
 Pet 版包含约 75 MB 的新版桌宠轻量安装器，程序与运行环境可直接安装，人物动画首次在桌宠设置中按需下载。内置文件位于 `extras`，请保留该目录和随附的来源说明。
 
-便携版请完整解压到可写目录，再运行 `CodexAccountDock.exe`。初次打开后点击 **添加账户**，按页面完成登录。日常可从 Windows 托盘或通过 `Ctrl + Alt + D` 唤出窗口。
+便携版请完整解压到可写目录，再运行 `CodexDock.exe`。初次打开后点击 **添加账户**，按页面完成登录。日常可从 Windows 托盘或通过 `Ctrl + Alt + D` 唤出窗口。
 
 升级前请从托盘退出程序并备份自己的 `data` 目录。安装版选择原安装位置，便携版保留原 `data` 目录后替换程序文件。[查看安装与升级步骤](docs/GUIDE.md#installation)
 
@@ -124,4 +126,4 @@ Pet 版包含约 75 MB 的新版桌宠轻量安装器，程序与运行环境可
 
 Pet 构建使用经 SHA256 校验的白龙桌宠 1.9.0 轻量安装器。可以从 Pet 便携版的 `extras` 目录取得该文件，或将其放到源码的 `extras\BailongSetup.exe` 后省略路径参数。安装器随 Release 分发，源码 Git 历史保存打包逻辑与来源说明。
 
-账号助手源码采用 [MIT 许可证](LICENSE)。白龙桌宠及其素材遵循独立的[来源与授权说明](extras/Bailong-NOTICE.txt)。CodexAccountDock 是独立项目，与 OpenAI 无官方隶属关系。
+账号助手源码采用 [MIT 许可证](LICENSE)。白龙桌宠及其素材遵循独立的[来源与授权说明](extras/Bailong-NOTICE.txt)。CodexDock 是独立项目，与 OpenAI 无官方隶属关系。

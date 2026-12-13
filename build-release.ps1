@@ -11,7 +11,7 @@ $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.M
 $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'+$Edition)))
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
-$version = '3.0.4'
+$version = '3.0.5'
 if ($ApprovedPetExePath -or $ApprovedPetExeSha256) {
     if ($Edition -ne 'Pet' -or !$ApprovedPetExePath -or $ApprovedPetExeSha256 -notmatch '^[a-fA-F0-9]{64}$') {
         throw 'Reusing an approved app build requires the Pet edition, an executable path and its SHA256.'
@@ -155,7 +155,7 @@ if (Test-Path -LiteralPath $qaRoot) {
 New-Item -ItemType Directory -Path (Join-Path $portableRoot 'assets') -Force | Out-Null
 New-Item -ItemType Directory -Path $qaRoot -Force | Out-Null
 
-$mainExe = Join-Path $portableRoot 'CodexAccountDock.exe'
+$mainExe = Join-Path $portableRoot 'CodexDock.exe'
 $mainArguments = @(
     '/nologo',
     '/target:winexe',
@@ -228,7 +228,7 @@ $portableFiles = Get-ChildItem -LiteralPath $portableRoot -File -Recurse
 $relativePortableFiles = @($portableFiles | ForEach-Object {
     $_.FullName.Substring($portableRoot.Length + 1).Replace('\', '/')
 } | Sort-Object)
-$expectedPortableFiles = @('assets/app.ico', 'CodexAccountDock.exe', 'LICENSE', 'README.md')
+$expectedPortableFiles = @('assets/app.ico', 'CodexDock.exe', 'LICENSE', 'README.md')
 if ($Edition -eq 'Pet') { $expectedPortableFiles += $petFiles }
 $expectedPortableFiles = $expectedPortableFiles | Sort-Object
 if (Compare-Object -ReferenceObject $expectedPortableFiles -DifferenceObject $relativePortableFiles) {
@@ -240,7 +240,7 @@ if ($relativePortableFiles | Where-Object { $_ -match '(^|/)(data|backup|backups
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$portableZip = Join-Path $releaseRoot "CodexAccountDock-v$version-$Edition-portable.zip"
+$portableZip = Join-Path $releaseRoot "CodexDock-v$version-$Edition-portable.zip"
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $portableRoot,
     $portableZip,
@@ -248,7 +248,7 @@ $portableZip = Join-Path $releaseRoot "CodexAccountDock-v$version-$Edition-porta
     $false
 )
 
-$setupExe = Join-Path $releaseRoot "CodexAccountDock-v$version-$Edition-Setup.exe"
+$setupExe = Join-Path $releaseRoot "CodexDock-v$version-$Edition-Setup.exe"
 $setupArguments = @(
     '/nologo',
     '/target:winexe',
@@ -302,7 +302,7 @@ if (Get-ChildItem -LiteralPath $testInstall -File -Recurse | Where-Object { $_.N
 }
 
 $portableProgramHash = (Get-FileHash -LiteralPath $mainExe -Algorithm SHA256).Hash
-$installedProgramHash = (Get-FileHash -LiteralPath (Join-Path $testInstall 'CodexAccountDock.exe') -Algorithm SHA256).Hash
+$installedProgramHash = (Get-FileHash -LiteralPath (Join-Path $testInstall 'CodexDock.exe') -Algorithm SHA256).Hash
 if ($portableProgramHash -ne $installedProgramHash) {
     throw 'Installed program hash does not match the portable program hash.'
 }
@@ -323,7 +323,7 @@ if ((Get-Content -LiteralPath (Join-Path $dataFixtureDirectory 'qa-fixture.txt')
     (Get-Content -LiteralPath (Join-Path $backupFixtureDirectory 'qa-backup.txt') -Raw) -ne $fixtureMarker) {
     throw 'Upgrade test modified or removed the synthetic data fixtures.'
 }
-$upgradedProgramHash = (Get-FileHash -LiteralPath (Join-Path $testInstall 'CodexAccountDock.exe') -Algorithm SHA256).Hash
+$upgradedProgramHash = (Get-FileHash -LiteralPath (Join-Path $testInstall 'CodexDock.exe') -Algorithm SHA256).Hash
 if ($upgradedProgramHash -ne $portableProgramHash) {
     throw 'Upgraded program hash does not match the portable program hash.'
 }

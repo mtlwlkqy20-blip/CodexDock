@@ -1,6 +1,6 @@
-# CodexAccountDock 使用指南
+# CodexDock 使用指南
 
-[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)
+[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexDock/releases/tag/v3.0.5)
 
 本指南对应 V3 公开版本。配图中的账号与内容均为示例，查询结果以实际账号及服务返回为准。
 
@@ -251,9 +251,11 @@ Standard 和 Pet 包含相同的主要账号与工具功能。Pet 版额外内�
 
 ## 安装与升级
 
+旧版更新器会校验旧仓库地址。首次迁移请手动下载相同类型的安装包，安装到原目录，之后使用 CodexDock.exe。
+
 历史 v3.0.0 的两个 Setup 安装器曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见对应发行说明。
 
-便携版使用流程为下载对应 `portable.zip`，完整解压到可写目录，打开 `CodexAccountDock.exe`，再添加自己的账号。
+便携版使用流程为下载对应 `portable.zip`，完整解压到可写目录，打开 `CodexDock.exe`，再添加自己的账号。
 
 升级时先从托盘退出程序，备份当前 `data` 目录。安装版使用原安装目录，便携版替换程序文件时保留自己的 `data`。对外分享请使用发行页的干净发布文件。
 

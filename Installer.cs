@@ -10,25 +10,25 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Codex Account Dock Setup")]
-[assembly: AssemblyProduct("Codex Account Dock")]
-[assembly: AssemblyCompany("Codex Account Dock contributors")]
+[assembly: AssemblyTitle("CodexDock Setup")]
+[assembly: AssemblyProduct("CodexDock")]
+[assembly: AssemblyCompany("CodexDock contributors")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("3.0.4.0")]
-[assembly: AssemblyFileVersion("3.0.4.0")]
-[assembly: AssemblyInformationalVersion("3.0.4")]
+[assembly: AssemblyVersion("3.0.5.0")]
+[assembly: AssemblyFileVersion("3.0.5.0")]
+[assembly: AssemblyInformationalVersion("3.0.5")]
 
 namespace CodexAccountDock.Setup
 {
     internal static class Program
     {
-        internal const string ProductVersion = "3.0.4";
-        internal const string ProductExeName = "CodexAccountDock.exe";
+        internal const string ProductVersion = "3.0.5";
+        internal const string ProductExeName = "CodexDock.exe";
         private const string PayloadResourceName = "CodexAccountDock.Payload.zip";
 
         private static readonly string[] RequiredPayloadFiles = new string[]
         {
-            "CodexAccountDock.exe",
+            "CodexDock.exe",
             "LICENSE",
             "README.md",
             "assets/app.ico",
@@ -52,7 +52,7 @@ namespace CodexAccountDock.Setup
                 if (!FrameworkCheck.IsNet462OrLater(out frameworkError))
                 {
                     if (!nonInteractive && Environment.UserInteractive)
-                        MessageBox.Show(frameworkError, "Codex Account Dock 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(frameworkError, "CodexDock 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     else
                         Console.Error.WriteLine(frameworkError);
                     return 10;
@@ -61,8 +61,8 @@ namespace CodexAccountDock.Setup
                 if(HasArgument(args,"--default-path-test"))
                 {
                     string actual=GetDefaultInstallDirectory();
-                    string expected=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\CodexAccountDock");
-                    if(!string.Equals(actual,expected,StringComparison.OrdinalIgnoreCase) || !Path.IsPathRooted(actual))throw new InvalidOperationException("目标电脑安装路径检测失败");
+                    string expected=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\CodexDock");
+                    if((!string.Equals(actual,expected,StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.Combine(actual,"CodexAccountDock.exe"))) || !Path.IsPathRooted(actual))throw new InvalidOperationException("目标电脑安装路径检测失败");
                     Console.WriteLine("INSTALL_PATH_OK current_user_localappdata no_developer_path user_browse_supported");
                     return 0;
                 }
@@ -103,7 +103,7 @@ namespace CodexAccountDock.Setup
                 if(targetIndex>=0) {
                     if(targetIndex+1>=args.Length || !Path.IsPathRooted(args[targetIndex+1]))throw new InvalidDataException("更新安装目录无效");
                     updateTarget=Path.GetFullPath(args[targetIndex+1]);
-                    if(!File.Exists(Path.Combine(updateTarget,ProductExeName)))throw new InvalidDataException("所选更新目录没有账号助手");
+                    if(!File.Exists(Path.Combine(updateTarget,ProductExeName)) && !File.Exists(Path.Combine(updateTarget,"CodexAccountDock.exe")))throw new InvalidDataException("所选更新目录没有账号助手");
                 }
                 Application.Run(new InstallerForm(updateTarget));
                 return InstallerForm.ProcessExitCode;
@@ -136,8 +136,10 @@ namespace CodexAccountDock.Setup
         {
             // Resolve on the destination computer, under the installing user.
             // Never ship a development-machine-specific drive or account path.
+            string legacy=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\CodexAccountDock");
+            if(File.Exists(Path.Combine(legacy,"CodexAccountDock.exe")) && !File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\CodexDock\CodexDock.exe"))) return legacy;
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"Programs\CodexAccountDock");
+                @"Programs\CodexDock");
         }
 
         internal static string[] GetRequiredPayloadFiles()
@@ -158,7 +160,7 @@ namespace CodexAccountDock.Setup
             error = null;
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
             {
-                error = "Codex Account Dock 仅支持 Windows。";
+                error = "CodexDock 仅支持 Windows。";
                 return false;
             }
 
@@ -317,11 +319,16 @@ namespace CodexAccountDock.Setup
             }
 
             string executable = Path.Combine(target, Program.ProductExeName);
+            using(var run=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true)){
+                string oldPath=Path.Combine(target,"CodexAccountDock.exe");
+                if(run!=null && string.Equals(run.GetValue("CodexAccountDock") as string,"\u0022"+oldPath+"\u0022 --tray",StringComparison.OrdinalIgnoreCase))
+                    run.SetValue("CodexAccountDock","\u0022"+executable+"\u0022 --tray");
+            }
             if (createDesktopShortcut)
                 Shortcut.Create(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), executable);
             if (createStartMenuShortcut)
             {
-                string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Codex Account Dock");
+                string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "CodexDock");
                 Shortcut.Create(menu, executable);
             }
         }
@@ -331,7 +338,7 @@ namespace CodexAccountDock.Setup
             if (!Directory.Exists(targetDirectory)) return false;
             HashSet<string> knownTopLevel = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "CodexAccountDock.exe", "LICENSE", "README.md", "assets", "data", "backups", "source",
+                "CodexDock.exe", "CodexAccountDock.exe", "LICENSE", "README.md", "assets", "data", "backups", "source",
                 "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "runtimes", "licenses"
             };
 #if BUNDLED_DESKTOP_PET
@@ -409,18 +416,20 @@ namespace CodexAccountDock.Setup
 
         private static void EnsureAppIsNotRunning(string target)
         {
-            string expected = Path.GetFullPath(Path.Combine(target, Program.ProductExeName));
-            foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Program.ProductExeName)))
+            foreach(string exe in new[]{Program.ProductExeName,"CodexAccountDock.exe"}) {
+            string expected = Path.GetFullPath(Path.Combine(target, exe));
+            foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
             {
                 try
                 {
                     string running = Path.GetFullPath(process.MainModule.FileName);
                     if (string.Equals(running, expected, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("Codex Account Dock 正在运行。请从托盘菜单退出它，再重新点击安装。安装程序不会关闭 Codex 桌面端。");
+                        throw new InvalidOperationException("CodexDock 正在运行。请从托盘菜单退出它，再重新点击安装。安装程序不会关闭 Codex 桌面端。");
                 }
                 catch (InvalidOperationException) { throw; }
                 catch { }
                 finally { process.Dispose(); }
+            }
             }
         }
     }
@@ -430,7 +439,7 @@ namespace CodexAccountDock.Setup
         internal static void Create(string directory, string executable)
         {
             Directory.CreateDirectory(directory);
-            string shortcutPath = Path.Combine(directory, "Codex Account Dock.lnk");
+            string shortcutPath = Path.Combine(directory, "CodexDock.lnk");
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null) throw new InvalidOperationException("Windows 快捷方式组件不可用。");
 
@@ -483,7 +492,7 @@ namespace CodexAccountDock.Setup
             AutoScaleDimensions = new SizeF(96F,96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScroll = true;
-            Text = "安装 Codex Account Dock";
+            Text = "安装 CodexDock";
             ClientSize = new Size(590, 390);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -494,7 +503,7 @@ namespace CodexAccountDock.Setup
             Icon = LoadIcon();
 
             Label title = new Label();
-            title.Text = "Codex Account Dock";
+            title.Text = "CodexDock";
             title.Font = new Font("Microsoft YaHei UI", 20F, FontStyle.Bold);
             title.ForeColor = Color.FromArgb(19, 31, 55);
             title.SetBounds(28, 24, 520, 42);
@@ -585,7 +594,7 @@ namespace CodexAccountDock.Setup
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "选择 Codex Account Dock 的专用安装文件夹";
+                dialog.Description = "选择 CodexDock 的专用安装文件夹";
                 dialog.SelectedPath = Directory.Exists(pathBox.Text) ? pathBox.Text : Program.GetDefaultInstallDirectory();
                 dialog.ShowNewFolderButton = true;
                 if (dialog.ShowDialog(this) == DialogResult.OK) pathBox.Text = dialog.SelectedPath;
@@ -642,7 +651,7 @@ namespace CodexAccountDock.Setup
                 {
                     Process.Start(new ProcessStartInfo(Path.Combine(target, Program.ProductExeName)) { UseShellExecute = true });
                 }
-                MessageBox.Show("Codex Account Dock 已安装完成。\n\n位置：" + target,
+                MessageBox.Show("CodexDock 已安装完成。\n\n位置：" + target,
                     "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 Close();
             }

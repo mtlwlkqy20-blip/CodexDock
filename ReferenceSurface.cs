@@ -327,8 +327,8 @@ namespace CodexAccountDock
             try{
                 if(ThemeVisual.IsReferenceCustom){g.DrawImage(Mark,new RectangleF(0,0,264,116));}else{
                 using(var shade=new LinearGradientBrush(new RectangleF(0,0,719,145),Color.FromArgb(95,ThemeVisual.Current.PanelBottom),Color.FromArgb(0,ThemeVisual.Current.PanelBottom),90f))g.FillRectangle(shade,0,0,719,145);
-                MText(g,"ACCOUNT DOCK",16,new RectangleF(55,15,280,26),Color.FromArgb(170,ThemeVisual.Current.PanelBottom));
-                MText(g,"ACCOUNT DOCK",16,new RectangleF(54,14,280,26),Ink);
+                MText(g,"CodexDock",16,new RectangleF(55,15,280,26),Color.FromArgb(170,ThemeVisual.Current.PanelBottom));
+                MText(g,"CodexDock",16,new RectangleF(54,14,280,26),Ink);
                 bool customHeader=ThemeSelection.Current=="custom";
                 string heading=customHeader?"账户总览":ThemeSelection.Name;
                 string subtitle=customHeader?"自定义背景 · 随心而换":ThemeSelection.Subtitle;

@@ -96,7 +96,7 @@ namespace CodexAccountDock
                             { "clientInfo", new Dictionary<string, object>
                                 {
                                     { "name", "CodexAccountDock" },
-                                    { "title", "Codex Account Dock" },
+                                    { "title", "CodexDock" },
                                     { "version", "2.0.0" }
                                 }
                             },
