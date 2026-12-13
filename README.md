@@ -50,26 +50,32 @@ CodexAccountDock 将多账号切换、额度与订阅查询、本地会话和项
 
 ## 实际界面
 
-<table>
-  <tr>
-    <td align="center" width="50%"><strong>账号总览</strong><br><sub>额度、恢复时间与账号操作</sub></td>
-    <td align="center" width="50%"><strong>订阅时间</strong><br><sub>周期、权益与续费信息</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/dashboard.png"><img src="docs/dashboard.png" alt="白龙主题账号总览，使用示例账号" width="360"></a></td>
-    <td align="center"><a href="docs/subscription.png"><img src="docs/subscription.png" alt="订阅时间页，使用示例订阅信息" width="360"></a></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>会话与存储</strong><br><sub>本地检索、正文预览与导出</sub></td>
-    <td align="center"><strong>项目中心</strong><br><sub>目录、终端与账号绑定</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/sessions.png"><img src="docs/sessions.png" alt="会话列表，使用合成的示例会话" width="360"></a></td>
-    <td align="center"><a href="docs/projects.png"><img src="docs/projects.png" alt="项目中心，使用合成的示例目录" width="360"></a></td>
-  </tr>
-</table>
+点击海报查看程序原图。界面使用示例数据，预告、资讯和商品仅作演示。顶部封面为 AI 生成的宣传图。
 
-配图由 V3 程序实际渲染，账号、会话和项目均为示例数据。顶部封面为 AI 生成的宣传图。点击界面图片可查看原图。
+[![账号总览 · 一次看清多个账号](docs/showcase/dashboard-hd.png)](docs/dashboard.png)
+
+<details>
+<summary>展开订阅、会话、项目与邀请界面</summary>
+
+[![订阅时间 · 掌握订阅周期](docs/showcase/subscription-hd.png)](docs/subscription.png)
+
+[![会话与存储 · 找回之前的对话](docs/showcase/sessions-hd.png)](docs/sessions.png)
+
+[![项目中心 · 从项目回到工作](docs/showcase/projects-hd.png)](docs/projects.png)
+
+[![邀请好友 · 查看邀请进度](docs/showcase/invitations-hd.png)](docs/invitations.png)
+
+</details>
+
+[![错峰计划 · 按自己的节奏发送](docs/showcase/schedule-hd.png)](docs/showcase/schedule.png)
+
+[![IP 查询 · 看清当前网络出口](docs/showcase/ip-hd.png)](docs/showcase/ip.png)
+
+[![额度重置预告 · 提前了解重置时间](docs/showcase/forecast-hd.png)](docs/showcase/forecast.png)
+
+[![AI 日报 · 找到关心的消息](docs/showcase/daily-hd.png)](docs/showcase/daily.png)
+
+[![AI 小铺 · 浏览在售商品](docs/showcase/shop-hd.png)](docs/showcase/shop.png)
 
 <a id="download"></a>
 
