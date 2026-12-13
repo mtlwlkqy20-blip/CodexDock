@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="docs/cover.png" alt="CodexDock 紫水晶白龙宣传封面" width="100%">
-  <p><strong>Windows 本地 Codex 账号助手</strong></p>
+  <a href="docs/cover.png"><img src="docs/cover.png" alt="CodexDock 紫水晶白龙宣传封面" width="100%"></a>
+  <p><strong>Windows 本地 Codex 账号助手 · <a href="docs/dashboard.png">查看高清界面</a></strong></p>
   <p>
     <a href="#download">下载与安装</a> ·
     <a href="#features">功能概览</a> ·
