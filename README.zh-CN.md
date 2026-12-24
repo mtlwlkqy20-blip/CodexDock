@@ -96,11 +96,13 @@ v3.0.5 的 **软件设置** 集中管理开机自启、外观、检查更新和�
 | **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-portable.zip) |
 | **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-portable.zip) |
 
+**已安装 3.0.5 却没有复制按钮？** 本次修订沿用原版本号，软件不会提示同版本更新。请备份 data，退出托盘程序，重新下载对应版本并覆盖到原目录。
+
 Pet 版的安装版与便携版均包含白龙桌宠 1.9.0 轻量安装器，完整安装或解压后，点击 **Codex 桌宠 → 安装内置桌宠** 完成安装与自动关联。各文件的 SHA256 见发行页中的 `SHA256SUMS.txt`，可用于核对下载是否完整。
 
 Pet 版包含约 75 MB 的新版桌宠轻量安装器，程序与运行环境可直接安装，人物动画首次在桌宠设置中按需下载。内置文件位于 `extras`，请保留该目录和随附的来源说明。
 
-便携版请完整解压到可写目录，再运行 `CodexDock.exe`。初次打开后点击 **添加账户**，按页面完成登录。日常可从 Windows 托盘或通过 `Ctrl + Alt + D` 唤出窗口。
+便携版请完整解压到可写目录，再运行 `CodexDock.exe`。点击 **添加账号 → 复制登录链接**，在本机需要登录账号的浏览器、独立用户配置或无痕窗口中粘贴打开，也可以选择 **默认浏览器打开**。请保留弹窗直到授权完成，勿分享链接。此功能需要支持该登录方式的原生 Codex CLI。日常可从 Windows 托盘或通过 `Ctrl + Alt + D` 唤出窗口。
 
 升级前请从托盘退出程序并备份自己的 `data` 目录。安装版选择原安装位置，便携版保留原 `data` 目录后替换程序文件。[查看安装与升级步骤](docs/GUIDE.md#installation)
 

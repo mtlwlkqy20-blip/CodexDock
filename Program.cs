@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1103,6 +1103,97 @@ namespace CodexAccountDock
             }
         }
 
+        private Form loginDialog;
+        internal static Process StartLinkServer(string exe,string home)
+        {
+            var psi=new ProcessStartInfo(exe,"app-server -c cli_auth_credentials_store=file -c analytics.enabled=false"){
+                WorkingDirectory=home,UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
+            };
+            psi.EnvironmentVariables["CODEX_HOME"]=home;
+            psi.EnvironmentVariables.Remove("OPENAI_API_KEY");
+            psi.EnvironmentVariables.Remove("CODEX_API_KEY");
+            var server=Process.Start(psi);
+            try { server.BeginErrorReadLine();return server; }
+            catch { if(!server.HasExited)server.Kill();server.Dispose();throw; }
+        }
+
+        internal static async Task<string> RequestLoginLink(Process server)
+        {
+            var json=new JavaScriptSerializer();
+            var input=server.StandardInput;
+            input.AutoFlush=true;
+            input.WriteLine(json.Serialize(new {id=1,method="initialize",@params=new {clientInfo=new {name="CodexDock",title="CodexDock",version="3.0.5"}}}));
+            int expected=1;
+            for(;;){
+                string line=await server.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+                if(line==null)throw new IOException();
+                var msg=JsonUtil.Dict(json.DeserializeObject(line));
+                if(JsonUtil.Text(msg,"id")!=expected.ToString(CultureInfo.InvariantCulture))continue;
+                var result=JsonUtil.Dict(JsonUtil.Value(msg,"result"));
+                if(result==null)throw new InvalidDataException();
+                if(expected==1){
+                    input.WriteLine("{\"method\":\"initialized\",\"params\":{}}");
+                    input.WriteLine("{\"id\":2,\"method\":\"account/login/start\",\"params\":{\"type\":\"chatgpt\"}}");
+                    expected=2;continue;
+                }
+                string url=JsonUtil.Text(result,"authUrl");
+                Uri uri;
+                if(!Uri.TryCreate(url,UriKind.Absolute,out uri) || uri.Scheme!="https" || !uri.IsDefaultPort ||
+                    uri.Host!="auth.openai.com" || uri.UserInfo.Length!=0 || uri.AbsolutePath!="/oauth/authorize" ||
+                    uri.Query.Length==0 || url.Any(Char.IsControl))throw new InvalidDataException();
+                return uri.AbsoluteUri;
+            }
+        }
+
+        private void ShowLinkDialog()
+        {
+            var server=loginProcess;
+            using(var f=new Form()){
+                loginDialog=f;
+                f.Text="CodexDock · 添加账号";f.StartPosition=FormStartPosition.CenterScreen;
+                f.FormBorderStyle=FormBorderStyle.FixedDialog;f.MaximizeBox=false;f.MinimizeBox=false;
+                f.ShowIcon=false;f.BackColor=ThemeVisual.Current.PanelBottom;f.ForeColor=Color.White;
+                f.AutoScaleDimensions=new SizeF(96,96);f.AutoScaleMode=AutoScaleMode.Dpi;
+                f.ClientSize=new Size(496,236);
+                var title=new Label{Text="选择登录方式",Font=Palette.Font(17,true),Bounds=new Rectangle(22,18,450,35)};
+                var hint=new Label{Text="复制链接后，在本机需要登录账号的浏览器中粘贴打开。\r\n登录完成前请保留此窗口，链接请勿分享。",Font=Palette.Font(12,true),Bounds=new Rectangle(22,61,455,60)};
+                var status=new Label{Text="正在获取本次登录链接…",Font=Palette.Font(11,true),Bounds=new Rectangle(22,127,455,36)};
+                var copy=new HeaderButton("复制登录链接"){Bounds=new Rectangle(20,176,160,40),Enabled=false};
+                var open=new HeaderButton("默认浏览器打开"){Bounds=new Rectangle(192,176,176,40),Enabled=false};
+                var cancel=new HeaderButton("取消"){Bounds=new Rectangle(380,176,96,40),DialogResult=DialogResult.Cancel};
+                copy.UseParentFill=open.UseParentFill=cancel.UseParentFill=true;
+                f.Controls.AddRange(new Control[]{title,hint,status,copy,open,cancel});f.CancelButton=cancel;
+                string url=null;
+                copy.Click+=delegate{
+                    try{Clipboard.SetText(url);status.Text="已复制，请在本机浏览器地址栏粘贴并登录。";}
+                    catch{status.Text="剪贴板正忙，请重试。";}
+                };
+                open.Click+=delegate{
+                    try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});status.Text="等待浏览器授权，完成后将自动登记。";}
+                    catch{status.Text="打开失败，请复制链接后手动打开。";}
+                };
+                f.Shown+=async delegate{
+                    try{
+                        var request=RequestLoginLink(server);
+                        if(await Task.WhenAny(request,Task.Delay(20000))!=request)throw new TimeoutException();
+                        url=await request;
+                        if(loginProcess!=server || f.IsDisposed)return;
+                        copy.Enabled=open.Enabled=true;copy.Focus();
+                        status.Text="链接已就绪，仅供本次登录使用。";
+                    }catch{
+                        if(loginProcess==server && !f.IsDisposed)status.Text="获取链接失败，请取消后重试或更新 Codex CLI。";
+                    }
+                };
+                try{f.ShowDialog();}
+                finally{
+                    loginDialog=null;url=null;
+                    if(loginProcess==server)EndLoginSession(true);
+                }
+            }
+        }
+
         public void BeginNewLogin()
         {
             if (IsAccountMutationBusy(true)) return;
@@ -1120,10 +1211,14 @@ namespace CodexAccountDock
                 Directory.CreateDirectory(loginHome);
                 if (string.IsNullOrWhiteSpace(codex)) throw new FileNotFoundException("未找到 codex 命令。");
 
+                bool linkMode=string.Equals(Path.GetExtension(codex),".exe",StringComparison.OrdinalIgnoreCase);
+                if(linkMode)loginProcess=StartLinkServer(codex,loginHome);
+                else{
                 string command = "$env:CODEX_HOME='" + loginHome.Replace("'", "''") + "'; & '" + codex.Replace("'", "''") + "' login -c cli_auth_credentials_store=file; Write-Host ''; Write-Host '登录完成后可关闭此窗口。'; Read-Host";
                 ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -ExecutionPolicy Bypass -Command \"" + command.Replace("\"", "\\\"") + "\"");
                 psi.UseShellExecute = true;
                 loginProcess = Process.Start(psi);
+                }
                 if (loginProcess == null) throw new InvalidOperationException("登录窗口未能启动。");
                 loginStartedAt = DateTime.Now;
                 if (loginTimer == null)
@@ -1133,6 +1228,7 @@ namespace CodexAccountDock
                     loginTimer.Tick += delegate { CheckLoginStaging(); };
                 }
                 loginTimer.Start();
+                if(linkMode){ShowLinkDialog();return;}
                 MessageBox.Show("已打开独立的 Codex 登录窗口。\n\n请在浏览器中登录要新增的 ChatGPT Plus 账号。该流程不会覆盖当前 Codex 账号。", "登录新账号", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -1178,6 +1274,7 @@ namespace CodexAccountDock
             if (loginTimer != null) { loginTimer.Stop(); loginTimer.Dispose(); loginTimer = null; }
             Process process = loginProcess;
             loginProcess = null;
+            if(loginDialog!=null && !loginDialog.IsDisposed)loginDialog.Close();
             if (process != null)
             {
                 try

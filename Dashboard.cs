@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -1666,6 +1666,7 @@ namespace CodexAccountDock
     internal sealed class HeaderButton : Button
     {
         private bool hover;
+        internal bool UseParentFill { get; set; }
         public HeaderButton(string text)
         {
             Text=text;Font=Palette.Font(12,true);ForeColor=Color.White;Cursor=Cursors.Hand;
@@ -1682,7 +1683,7 @@ namespace CodexAccountDock
             // Button hover/press invalidation may skip background painting. Always
             // restore clean backdrop pixels before compositing translucent layers.
             Graphics g=e.Graphics;
-            GlassBackdrop.Draw(g,this);
+            if(UseParentFill && Parent!=null) g.Clear(Parent.BackColor); else GlassBackdrop.Draw(g,this);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             Rectangle box=new Rectangle(1,1,Width-3,Height-4);
             bool custom=ThemeSelection.Current=="custom";

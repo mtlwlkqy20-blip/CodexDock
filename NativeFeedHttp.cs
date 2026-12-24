@@ -202,6 +202,7 @@ namespace CodexAccountDock
             var config=new StringBuilder(512);
             config.Append("silent\n");
             config.Append("show-error\n");
+            if(endpoint.Host=="api.github.com")config.Append("user-agent = \"CodexDock-Updater/3.0.5\"\n");
             config.Append("request = \"GET\"\n");
             config.Append("header = \"Accept: application/json\"\n");
             config.Append("proto = \"=https\"\n");

@@ -27,7 +27,7 @@ namespace CodexAccountDock
 
         internal const string Repository="https://github.com/mtlwlkqy20-blip/CodexDock";
         private const string Endpoint="https://api.github.com/repos/mtlwlkqy20-blip/CodexDock/releases/latest";
-        internal static readonly Version Current=typeof(AppUpdates).Assembly.GetName().Version;
+        internal static readonly Version Current=Version.Parse(typeof(AppUpdates).Assembly.GetName().Version.ToString(3));
         private static UpdateWindow window;
         internal static string Edition {
             get {
@@ -76,7 +76,19 @@ namespace CodexAccountDock
             return new Release {Version=version,Name=name,Url=url,Bytes=bytes,Sha=digest.Substring(7),Notes=JsonUtil.Text(root,"body")};
         }
         internal static async Task<Release> Check(CancellationToken token)
-        {return Parse(await PublicFeedTransport.FetchJsonAsync(Endpoint,token,true),Edition);}
+        {
+            string json;
+            try { json=await PublicFeedTransport.FetchJsonAsync(Endpoint,token,true).ConfigureAwait(false); }
+            catch(PublicFeedTransport.FeedHttpException ex) {
+                if(ex.Status==403 || ex.Status==429)
+                    throw new HttpRequestException("GitHub 拒绝请求或限流，请稍后重试（HTTP "+ex.Status+"）",ex);
+                if(ex.Status!=301 && ex.Status!=302 && ex.Status!=307 && ex.Status!=308 && ex.Status!=404)throw;
+                // Only retry the known GitHub repository ID. Never follow arbitrary Location headers.
+                json=null;
+            }
+            if(json==null)json=await PublicFeedTransport.FetchJsonAsync("https://api.github.com/repositories/1455095766/releases/latest",token,true).ConfigureAwait(false);
+            return Parse(json,Edition);
+        }
         private static string ReadableNotes(string text)
         {
             text=System.Text.RegularExpressions.Regex.Replace(text??"","!\\[[^\\]]*\\]\\([^)]+\\)","");
@@ -586,7 +598,7 @@ namespace CodexAccountDock
             try {
                 string name="CodexDock-v9.0.0-"+Edition+"-Setup.exe";
                 string json="{\"tag_name\":\"v9.0.0\",\"assets\":[{\"name\":\""+name+"\",\"size\":123,\"digest\":\"sha256:"+new string('a',64)+"\",\"browser_download_url\":\""+Repository+"/releases/download/v9.0.0/"+name+"\"}]}";
-                if(Parse(json,Edition).Version!=new Version(9,0,0))throw new Exception("Version parsing");
+                if(Current.Revision!=-1 || Parse(json,Edition).Version!=new Version(9,0,0))throw new Exception("Version parsing");
                 bool rejected=false;try{Parse(json.Replace("sha256:","md5:"),Edition);}catch(InvalidDataException){rejected=true;}if(!rejected)throw new Exception("Missing checksum accepted");
                 rejected=false;try{Parse(json.Replace("github.com/mtlwlkqy20-blip","evil.example/mtlwlkqy20-blip"),Edition);}catch(InvalidDataException){rejected=true;}if(!rejected)throw new Exception("Foreign download accepted");
                 if(Allowed(new Uri("https://evil.example/a")) || Allowed(new Uri("http://github.com/a")))throw new Exception("Redirect validation");

@@ -50,9 +50,10 @@ namespace CodexAccountDock
             internal RetryableFeedException(string message,Exception inner):base(message,inner){}
         }
 
-        private sealed class FeedHttpException:Exception
+        internal sealed class FeedHttpException:Exception
         {
-            internal FeedHttpException(string message):base(message){}
+            internal readonly int Status;
+            internal FeedHttpException(string message,int status=0):base(message){Status=status;}
         }
 
         internal static async Task<string> FetchJsonAsync(string url,CancellationToken token,bool preferConfiguredProxy=false)
@@ -123,7 +124,7 @@ namespace CodexAccountDock
                     Console.WriteLine("PUBLIC_FEED route="+attempt.Route+" attempt="+budget.Requests+" engine=windows");
                     return json;
                 }
-                catch(NativeFeedRejectedException ex){throw new FeedHttpException(ex.Message);}
+                catch(NativeFeedRejectedException ex){throw new FeedHttpException(ex.Message,ex.StatusCode);}
                 catch(HttpRequestException ex){throw new RetryableFeedException("公开数据连接失败",ex);}
                 catch(TimeoutException ex){throw new RetryableFeedException("公开数据连接超时",ex);}
             }
@@ -139,12 +140,13 @@ namespace CodexAccountDock
                     using(var request=new HttpRequestMessage(HttpMethod.Get,endpoint))
                     {
                         request.Headers.Accept.ParseAdd("application/json");
+                        if(endpoint.Host=="api.github.com")request.Headers.UserAgent.ParseAdd("CodexDock-Updater/3.0.5");
                         using(HttpResponseMessage response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,requestToken).ConfigureAwait(false))
                         using(CancellationTokenRegistration responseAbort=requestToken.Register(delegate { try{response.Dispose();}catch{} }))
                         {
                             int status=(int)response.StatusCode;
                             if(status>=500 && status<=599)throw new RetryableFeedException("公开数据服务暂时不可用");
-                            if(status<200 || status>299)throw new FeedHttpException("公开数据请求未获允许（HTTP "+status+"）");
+                            if(status<200 || status>299)throw new FeedHttpException("公开数据请求未获允许（HTTP "+status+"）",status);
                             if(response.Content.Headers.ContentLength.HasValue && response.Content.Headers.ContentLength.Value>MaximumResponseBytes)
                                 throw new InvalidDataException("公开数据响应过大");
 
