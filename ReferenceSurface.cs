@@ -367,7 +367,7 @@ namespace CodexAccountDock
             if(crown)MIcon(g,"crown",new RectangleF(x+95,y+62,21,19),Color.FromArgb(246,232,189));
             MText(g,plan,21,new RectangleF(x+130,y+57,76,32),white);
             if(active){var badge=new RectangleF(x+219,y+60,95,26);using(var path=Round(badge,7))using(var b=new SolidBrush(ThemeVisual.Blend(ThemeVisual.Current.Accent,white,.38f)))g.FillPath(b,path);MText(g,"当前账号",18,badge,ThemeVisual.Blend(ThemeVisual.Current.PanelBottom,Color.Black,.36f),true,StringAlignment.Center);}
-            if(!SingleAccount){MeasuredArrow(g,new RectangleF(x+w-213,y+58,29,24),true,index>0,a);MeasuredArrow(g,new RectangleF(x+w-176,y+58,29,24),false,index<store.Settings.Accounts.Count-1,a);}
+            if(!SingleAccount){MeasuredArrow(g,new RectangleF(x+w-230,y+53,38,33),true,index>0,a);MeasuredArrow(g,new RectangleF(x+w-181,y+53,38,33),false,index<store.Settings.Accounts.Count-1,a);}
             MButton(g,new RectangleF(x+w-129,y+53,113,33),"账号工具 ›","tools",a);
             var remove=new RectangleF(x+w-44,y+12,28,28);
             MGlass(g,remove,true);
@@ -424,7 +424,18 @@ namespace CodexAccountDock
             MButton(g,new RectangleF(x+w-179,foot+2,76,32),active?"当前":"切换","switch",a,null,!active);MButton(g,new RectangleF(x+w-91,foot+2,76,32),owner.ReferenceBusy?"稍候":"刷新","refresh-one",a);
         }
         private void MLine(Graphics g,float x1,float y1,float x2,float y2){using(var p=new Pen(Color.FromArgb(110,white),1))g.DrawLine(p,x1,y1,x2,y2);}
-        private void MeasuredArrow(Graphics g,RectangleF r,bool up,bool enabled,AccountMeta a){MGlass(g,r,true);using(var p=new Pen(Color.FromArgb(enabled?255:120,white),1.7f)){float x=r.X+r.Width/2,y=r.Y+r.Height/2;g.DrawLines(p,new[]{new PointF(x-5,y+(up?3:-3)),new PointF(x,y+(up?-3:3)),new PointF(x+5,y+(up?3:-3))});}if(enabled)HitBox(r,up?"sort-up":"sort-down",a);}
+        private void MeasuredArrow(Graphics g,RectangleF r,bool up,bool enabled,AccountMeta a)
+        {
+            MGlass(g,r,true);
+            using(var pen=new Pen(Color.FromArgb(enabled?255:125,Color.White),enabled?3.5f:2.7f))
+            {
+                pen.StartCap=pen.EndCap=LineCap.Round;
+                pen.LineJoin=LineJoin.Round;
+                float x=r.X+r.Width/2,y=r.Y+r.Height/2,d=up?4:-4;
+                g.DrawLines(pen,new[]{new PointF(x-8,y+d),new PointF(x,y-d),new PointF(x+8,y+d)});
+            }
+            if(enabled)HitBox(r,up?"sort-up":"sort-down",a);
+        }
         private void MeasuredBar(Graphics g,RectangleF r,double value){using(var path=Round(r,10))using(var b=new SolidBrush(Color.FromArgb(180,ThemeVisual.Current.PanelBottom)))using(var p=new Pen(Color.FromArgb(210,ThemeVisual.Current.Rim),1)){g.FillPath(b,path);g.DrawPath(p,path);}if(value<=0)return;var fill=new RectangleF(r.X,r.Y,Math.Max(1,r.Width*(float)Math.Min(100,value)/100),r.Height);using(var path=Round(fill,10))using(var b=new LinearGradientBrush(fill,ThemeVisual.Current.BarFrom,ThemeVisual.Current.BarTo,0f))g.FillPath(b,path);}
 
         private void Summary(Graphics g)
