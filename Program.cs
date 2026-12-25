@@ -256,6 +256,7 @@ namespace CodexAccountDock
         public string AccountId = "";
         public string UserId = "";
         public string AddedAt = "";
+        public string Note = "";
         public string SubscriptionExpiresOn = "";
         public SubscriptionSnapshot SubscriptionRead;
         public string SubscriptionReadError = "";
@@ -267,6 +268,7 @@ namespace CodexAccountDock
         public long SecondaryResetAt = 0;
         public long MonthlyResetAt = 0;
         public bool HasMonthlyLimit = false;
+        public List<RedemptionEntry> Redemptions = new List<RedemptionEntry>();
         public int ResetCredits = -1;
         public List<ResetCreditInfo> ResetCreditDetails = new List<ResetCreditInfo>();
         public List<string> ResetCreditNotices = new List<string>();
@@ -842,7 +844,7 @@ namespace CodexAccountDock
         }
     }
 
-    internal sealed class DockContext : ApplicationContext
+    internal sealed partial class DockContext : ApplicationContext
     {
         internal const string PlanUpdatedQuotaUnavailable = "官方方案已更新，额度暂不可用";
         private readonly AccountStore store;
@@ -1103,6 +1105,8 @@ namespace CodexAccountDock
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetClipboardSequenceNumber();
         private Form loginDialog;
         internal static Process StartLinkServer(string exe,string home)
         {
@@ -1166,8 +1170,9 @@ namespace CodexAccountDock
                 copy.UseParentFill=open.UseParentFill=cancel.UseParentFill=true;
                 f.Controls.AddRange(new Control[]{title,hint,status,copy,open,cancel});f.CancelButton=cancel;
                 string url=null;
+                uint copiedSequence=0;
                 copy.Click+=delegate{
-                    try{Clipboard.SetText(url);status.Text="已复制，请在本机浏览器地址栏粘贴并登录。";}
+                    try{Clipboard.SetText(url);copiedSequence=GetClipboardSequenceNumber();status.Text="已复制，请在本机浏览器地址栏粘贴并登录。";}
                     catch{status.Text="剪贴板正忙，请重试。";}
                 };
                 open.Click+=delegate{
@@ -1188,6 +1193,12 @@ namespace CodexAccountDock
                 };
                 try{f.ShowDialog();}
                 finally{
+                    // Never clear unrelated clipboard data or a later copy.
+                    try{
+                        if(copiedSequence!=0 && GetClipboardSequenceNumber()==copiedSequence &&
+                           string.Equals(Clipboard.GetText(),url,StringComparison.Ordinal) &&
+                           GetClipboardSequenceNumber()==copiedSequence)Clipboard.Clear();
+                    }catch{}
                     loginDialog=null;url=null;
                     if(loginProcess==server)EndLoginSession(true);
                 }
@@ -1550,7 +1561,7 @@ namespace CodexAccountDock
         private bool EnsureNetworkConsent()
         {
             if (store.Settings.NetworkConsent) return true;
-            DialogResult answer = MessageBox.Show("只有你主动点击「刷新额度」时，程序才会把该账号的 access token 作为 Bearer 凭据，仅发送到：\n\nhttps://chatgpt.com/backend-api/wham/usage\nhttps://chatgpt.com/backend-api/wham/rate-limit-reset-credits\n\n凭据不会发往第三方，不会写入日志；程序也不会在后台自动刷新。\n\n是否允许？", "授权额度查询", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            DialogResult answer = MessageBox.Show("点击「刷新额度」时，程序会用该账号的登录凭据查询以下地址：\n\nhttps://chatgpt.com/backend-api/wham/usage\nhttps://chatgpt.com/backend-api/wham/rate-limit-reset-credits\n\n重置卡窗口通过本机 Codex CLI 核对账号、额度和卡片。刷新和核对不会扣卡，只有点击最终确认才会提交使用请求。\n\n是否允许？", "授权额度查询", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             store.Settings.NetworkConsentAsked = true;
             store.Settings.NetworkConsent = answer == DialogResult.Yes;
             store.Save();
@@ -1791,7 +1802,7 @@ namespace CodexAccountDock
         private bool IsAccountMutationBusy(bool notify)
         {
             bool loginPending = loginTimer != null || (loginProcess != null && !loginProcess.HasExited);
-            bool busy = switching || refreshing || loginPending || IsSwitchHelperBusy();
+            bool busy = redeeming || switching || refreshing || loginPending || IsSwitchHelperBusy();
             if (busy && notify) MessageBox.Show("账号操作正在进行，请等待当前的登录、刷新或切换完成后再试。", "账号操作", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return busy;
         }
@@ -2896,6 +2907,7 @@ namespace CodexAccountDock
                 if (!raw.SequenceEqual(roundTrip)) throw new Exception("DPAPI round-trip assertion failed");
                 QuotaResult quota = QuotaClient.ParseResponse("{\"plan_type\":\"plus\",\"rate_limit\":{\"primary_window\":{\"used_percent\":30,\"reset_at\":4102444800},\"secondary_window\":{\"used_percent\":63,\"reset_after_seconds\":3600}}}");
                 if (quota.PrimaryRemaining != 70 || quota.SecondaryRemaining != 37 || quota.PrimaryResetAt != 4102444800) throw new Exception("quota parser assertion failed");
+                CreditSnapshot.TestRecheck();
                 if (QuotaClient.ParseResetCredits("{\"available_count\":2}") != 2 || QuotaClient.ParseResetCredits("{\"rate_limit_reset_credits\":{\"available_count\":3}}") != 3) throw new Exception("reset credits parser assertion failed");
                 string boundedQuotaBody = QuotaClient.ReadUtf8LimitedAsync(new MemoryStream(Encoding.UTF8.GetBytes("{\"ok\":true}")), CancellationToken.None).GetAwaiter().GetResult();
                 if (boundedQuotaBody != "{\"ok\":true}") throw new Exception("quota bounded body assertion failed");
@@ -3065,7 +3077,7 @@ namespace CodexAccountDock
                 bool rejectsMalformed=false;
                 try { DailyNews.Parse("{\"data\":{}}"); } catch(FormatException) { rejectsMalformed=true; }
                 if(!rejectsMalformed) throw new Exception("daily malformed response assertion failed");
-                Console.WriteLine("SELF_TEST_OK auth_parser quota_parser reset_credits_parser quota_response_limit quota_hard_timeout dpapi theme_hue theme_contrast theme_neutral daily_parser daily_malformed restart_wait_success restart_wait_timeout restart_process_filter restart_selection_safety restart_argument_quoting restart_empty_argument_roundtrip atomic_credential_replace failed_replace_preserves_live_auth switch_marker_boundary switch_marker_cleanup active_owner_marker_preserved switch_busy_guard switch_preflight_order switch_ready_before_stop switch_preflight_failure_no_helper restart_stop_before_write restart_write_failure_relaunches_old independent_helper_survives_parent_exit login_home_boundary login_home_cleanup login_timeout restart_targets=" + restartPlan.Count.ToString(CultureInfo.InvariantCulture) + " dynamic_launch_id=" + launchIdResolved.ToString().ToLowerInvariant() + " executable_fallback=" + executableResolved.ToString().ToLowerInvariant() + " no_network no_real_credentials no_process_termination");
+                Console.WriteLine("SELF_TEST_OK auth_parser quota_parser reset_credits_parser reset_recheck quota_response_limit quota_hard_timeout dpapi theme_hue theme_contrast theme_neutral daily_parser daily_malformed restart_wait_success restart_wait_timeout restart_process_filter restart_selection_safety restart_argument_quoting restart_empty_argument_roundtrip atomic_credential_replace failed_replace_preserves_live_auth switch_marker_boundary switch_marker_cleanup active_owner_marker_preserved switch_busy_guard switch_preflight_order switch_ready_before_stop switch_preflight_failure_no_helper restart_stop_before_write restart_write_failure_relaunches_old independent_helper_survives_parent_exit login_home_boundary login_home_cleanup login_timeout restart_targets=" + restartPlan.Count.ToString(CultureInfo.InvariantCulture) + " dynamic_launch_id=" + launchIdResolved.ToString().ToLowerInvariant() + " executable_fallback=" + executableResolved.ToString().ToLowerInvariant() + " no_network no_real_credentials no_process_termination");
                 return 0;
             }
             catch (Exception ex)
@@ -3151,6 +3163,13 @@ namespace CodexAccountDock {
   internal bool Date(out DateTimeOffset date){date=default(DateTimeOffset);string s=ExpiresAt??"";if(!(s.EndsWith("Z",StringComparison.OrdinalIgnoreCase)||System.Text.RegularExpressions.Regex.IsMatch(s,@"[+-]\d{2}:\d{2}$")))return false;return DateTimeOffset.TryParse(s,CultureInfo.InvariantCulture,DateTimeStyles.None,out date);}
   internal int Stage(DateTimeOffset now){DateTimeOffset d;if(!Date(out d))return 0;double h=(d-now).TotalHours;return h<=0||h>72?0:h<=1?1:h<=24?24:72;}
   internal string LocalExpiry(){DateTimeOffset d;return Date(out d)?d.ToLocalTime().ToString("yyyy-MM-dd HH:mm"):"官方未提供有效期";}
-  internal string Summary(){DateTimeOffset d;if(!Date(out d))return "有效期未知";double h=(d-DateTimeOffset.UtcNow).TotalHours;return h<=0?"已到期":h<1?"不足 1 小时":h<24?Math.Ceiling(h)+" 小时后到期":Math.Ceiling(h/24)+" 天后到期";}
+  internal string Summary(){
+    DateTimeOffset d;if(!Date(out d))return "有效期未知";
+    var t=d-DateTimeOffset.UtcNow;
+    if(t<=TimeSpan.Zero)return "已到期";
+    if(t.TotalHours>=24)return t.Days+" 天 "+t.Hours+" 小时 "+t.Minutes+" 分后到期";
+    if(t.TotalHours>=1)return t.Hours+" 小时 "+t.Minutes+" 分后到期";
+    return t.Minutes+" 分 "+t.Seconds.ToString("00")+" 秒后到期";
+  }
  }
 }

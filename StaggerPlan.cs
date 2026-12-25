@@ -504,7 +504,7 @@ namespace CodexAccountDock
                     SaveUiShot(test,"stagger-current-round.png");
                     memory.Value.Events.Add(new PlanEvent{AccountId="ui-0",ScheduledAt=diagnosticDay+"T09:00:00+08:00",FinishedAt=diagnosticDay+"T09:00:01+08:00",Status="failed",Detail="ERROR 401 Unauthorized token_revoked"});
                     test.DiagnosticPreviewPage(0);test.Refresh();Application.DoEvents();
-                    Assert(test.DiagnosticFirstPreviewState=="需重登" && test.DiagnosticFirstPreviewDetail.Contains("重登"),"revoked token has actionable preview status and details");
+                    Assert(test.DiagnosticFirstPreviewState=="需重登 ›" && test.DiagnosticFirstPreviewDetail.Contains("重登"),"revoked token has actionable preview status and details");
                     SaveUiShot(test,"stagger-auth-rejected.png");
                     test.Size=new Size(1080,1290);test.Refresh();Application.DoEvents();SaveUiShot(test,"stagger-dpi-150.png");
                     test.Size=new Size(720,860);test.Refresh();Application.DoEvents();
@@ -684,6 +684,27 @@ namespace CodexAccountDock
             private readonly PlanNumberInput intervalHours = Number(0, 12, 1);
             private readonly PlanNumberInput intervalMinutes = Number(0, 59, 40);
             private readonly CheckBox cycles = Check("每5小时5分一轮");
+            private readonly Label todaySummary=KaiLabel("",12,true);
+            private readonly Label countdown=KaiLabel("",12,true);
+            private readonly ToolTip outcomeTip=new ToolTip { AutoPopDelay=12000 };
+            private DateTimeOffset? upcoming;
+            private void UpdateCountdown()
+            {
+                var remaining=upcoming.HasValue?upcoming.Value-DateTimeOffset.UtcNow:TimeSpan.Zero;
+                string text=remaining.TotalSeconds<=0?"":"距下轮 "+(remaining.Days>0?remaining.Days+"天 ":"")+remaining.ToString(@"hh\:mm\:ss",CultureInfo.InvariantCulture);
+                if(countdown.Text!=text)countdown.Text=text;
+            }
+            private static string TodayStats(IEnumerable<PlanEvent> events, DateTimeOffset now)
+            {
+                var rows=(events??Enumerable.Empty<PlanEvent>()).Where(e=>{
+                    DateTimeOffset stamp;
+                    return DateTimeOffset.TryParse(e.ScheduledAt,CultureInfo.InvariantCulture,DateTimeStyles.None,out stamp) &&
+                        Planner.Taiwan(stamp).Date==Planner.Taiwan(now).Date;
+                }).ToList();
+                return "今日成功 "+rows.Count(e=>e.Status=="success")+"   失败 "+rows.Count(e=>e.Status=="failed")+
+                    "   跳过 "+rows.Count(e=>e.Status=="skipped")+
+                    (rows.Any(e=>e.Status=="unknown")?"   待核实 "+rows.Count(e=>e.Status=="unknown"):"");
+            }
             private readonly Label nextRound = KaiLabel("", 14, true);
             private readonly Button adjustRound = ActionButton("调整下一轮", 122);
             private readonly Button replyHistory = ActionButton("回复记录", 94);
@@ -819,11 +840,12 @@ namespace CodexAccountDock
                 Resize += delegate { LayoutChrome(title, subtitle, zone, state, close, safe, truth, draft, enable, pause); LayoutBody(); };
                 FormClosed += delegate { if (window == this) window = null; };
                 ApplyColors();((PlanGlassButton)enable).Emphasized=true;
-                var resultPulse=new System.Windows.Forms.Timer {Interval=3000};
+                var resultPulse=new System.Windows.Forms.Timer {Interval=1000};
                 DateTime observedWrite=DateTime.MinValue;
                 long observedMinute = -1;
                 resultPulse.Tick+=delegate{
                     if(!Visible || loading)return;
+                    UpdateCountdown();
                     DateTime stamp=PlanStorage.LastWrite;
                     long minute = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute;
                     if(stamp==observedWrite && minute==observedMinute)return;
@@ -832,7 +854,7 @@ namespace CodexAccountDock
                 };
                 VisibleChanged+=delegate{resultPulse.Enabled=Visible;};
                 Shown+=delegate{body.Focus();observedWrite=PlanStorage.LastWrite;resultPulse.Start();};
-                FormClosed+=delegate{resultPulse.Stop();resultPulse.Dispose();};
+                Disposed+=delegate{resultPulse.Stop();resultPulse.Dispose();outcomeTip.Dispose();};
                 LayoutChrome(title, subtitle, zone, state, close, safe, truth, draft, enable, pause);
             }
 
@@ -889,7 +911,8 @@ namespace CodexAccountDock
                     line.Controls.AddRange(new Control[] { badge, email, when, queued }); line.Visible = false;
                     previewRows.Controls.Add(line); previewCards.Add(line); previewEmails.Add(email); previewTimes.Add(when); previewStates.Add(queued);
                 }
-                previewSection.Controls.AddRange(new Control[] { heading, replyHistory, previewPrevious, previewPage, previewNext, previewRows });
+                previewSection.Controls.AddRange(new Control[] { heading, replyHistory, previewPrevious, previewPage, previewNext, todaySummary, countdown, previewRows });
+                countdown.TextAlign=ContentAlignment.MiddleRight;
             }
 
             private void LayoutChrome(Label title,Label subtitle,Label zone,Label status,Control close,Label safe,Label truth,Control draft,Control enableButton,Control pauseButton)
@@ -973,10 +996,14 @@ namespace CodexAccountDock
                 counter.SetBounds(messageFrame.Width-94,messageFrame.Height-26,80,22);
                 messageHint.SetBounds(20,messageHeight-27,width-40,23);
                 const int rowHeight = 42;
-                int previewHeight = 46 + 3 * rowHeight;
+                int statsHeight=width<540?54:30;
+                int previewHeight = 46 + 3 * rowHeight + statsHeight;
+                todaySummary.SetBounds(20,39,width<540?width-40:width-247,26);
+                countdown.SetBounds(width<540?20:width-225,width<540?64:39,width<540?width-40:205,26);
+                countdown.TextAlign=width<540?ContentAlignment.MiddleLeft:ContentAlignment.MiddleRight;
                 previewSection.SetBounds(0,y,width,previewHeight);y+=previewHeight;
                 replyHistory.SetBounds(width-264,5,98,28);
-                previewRows.SetBounds(18,42,width-36,3*rowHeight);
+                previewRows.SetBounds(18,42+statsHeight,width-36,3*rowHeight);
                 previewPrevious.SetBounds(width-158,5,36,28);
                 previewPage.SetBounds(width-120,5,56,28);
                 previewNext.SetBounds(width-62,5,36,28);
@@ -1300,6 +1327,9 @@ namespace CodexAccountDock
                 PlanSettings recorded = previewSnapshot;
                 PlanSettings source = recorded.Enabled ? recorded : settings;
                 PlanOccurrence next = Planner.NextRound(source, now);
+                todaySummary.Text=TodayStats(recorded.Events,now);
+                upcoming=recorded.Enabled && next!=null?(DateTimeOffset?)next.RoundStart:null;
+                UpdateCountdown();
                 nextRound.Text = next == null ? "暂无下一轮" :
                     (recorded.Enabled ? "下一轮  " : "预计下一轮  ") + next.RoundStart.ToString("MM月dd日 HH:mm", CultureInfo.InvariantCulture);
                 adjustRound.Enabled = recorded.Enabled && recorded.FiveHourRounds && next != null;
@@ -1334,12 +1364,22 @@ namespace CodexAccountDock
                     previewTimes[row].Text = occurrence.When.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                     PlanEvent outcome=recorded.Events==null?null:recorded.Events.LastOrDefault(delegate(PlanEvent item){return EventMatchesOccurrence(item,occurrence);});
                     bool expired=outcome==null && (settings.FiveHourRounds || !settings.DailyRepeat) && now>occurrence.When.AddMinutes(2);
+                    previewStates[row].AccessibleDescription=null;
+                    outcomeTip.SetToolTip(previewStates[row],null);
                     previewStates[row].Text = expired?"已过期":outcome==null?(settings.Enabled ? "待发送" : "待启用"):
                         outcome.Status=="success"?"成功":IsAuthorizationFailure(outcome.Detail)?"需重登":outcome.Status=="sending"?"发送中":outcome.Status=="unknown"?"结果未知":outcome.Status=="skipped"?"已跳过":"失败";
                     previewStates[row].Tag=outcome==null?(expired?previewEmails[row].Text+"\r\n已过计划时间，不会自动补发。":"尚无本轮执行结果；同一天可另设不同时间的新一轮。"):previewEmails[row].Text+"\r\n"+previewStates[row].Text+"\r\n计划时间："+outcome.ScheduledAt+"\r\n完成时间："+outcome.FinishedAt+"\r\n"+ExplainExecutionError(outcome.Detail);
                     if(outcome!=null)previewEmails[row].Tag=previewEmails[row].Text+" · "+ExplainExecutionError(outcome.Detail);
                     line.Tag = outcome != null && !string.IsNullOrWhiteSpace(outcome.Reply) ? outcome : null;
                     if (line.Tag != null) previewStates[row].Text = "查看回复 ›";
+                    else if(outcome!=null && (outcome.Status=="failed" || outcome.Status=="unknown")){
+                        string reason=ExplainExecutionError(outcome.Detail??"");
+                        previewStates[row].Text=outcome.Status=="unknown"?"待核实 ›":IsAuthorizationFailure(outcome.Detail)?"需重登 ›":"失败 ›";
+                        if(!string.IsNullOrWhiteSpace(reason)){
+                            previewStates[row].AccessibleDescription=reason;
+                            outcomeTip.SetToolTip(previewStates[row],reason);
+                        }
+                    }
                     line.Visible = true; row++;
                 }
                 for (int index = row; index < previewCards.Count; index++) previewCards[index].Visible = false;

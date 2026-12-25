@@ -56,7 +56,7 @@ namespace CodexAccountDock
             {
                 if(Canvas.IpProvider!=0){await RefreshOtherIp();return;}
                 if(ipBusy){CancelIp("查询已取消 · 已保留上次成功结果");return;}
-                ipBusy=true;IpRequests++;int current=++ipGeneration;
+                var watch=Stopwatch.StartNew();ipBusy=true;IpRequests++;int current=++ipGeneration;
                 var request=new CancellationTokenSource();ipOperation=request;CancellationToken token=request.Token;
                 Canvas.IpBusy=true;Canvas.IpStatus="正在查询当前软件出口 IP · 可取消";Canvas.Invalidate();
                 try
@@ -69,7 +69,7 @@ namespace CodexAccountDock
                     IpQueryResult value=await pending;
                     if(disposed || token.IsCancellationRequested || current!=ipGeneration)return;
                     if(value==null || string.IsNullOrWhiteSpace(value.Ip))throw new FormatException("IP 查询结果无效");
-                    Canvas.IpResult=value;Canvas.IpStatus=value.Warning.Length>0?"查询完成 · 部分信息待核实":"查询完成 · IP 属地和评分为第三方参考";
+                    Canvas.IpResult=value;Canvas.MarkIpSuccess(0,watch.Elapsed);Canvas.IpStatus=(value.Warning.Length>0?"部分信息待核实":"查询完成")+" · "+Canvas.ProviderTimes[0];
                 }
                 catch(OperationCanceledException){if(!disposed && current==ipGeneration)Canvas.IpStatus="查询已取消 · 已保留上次成功结果";}
                 catch(Exception ex){if(!disposed && current==ipGeneration)Canvas.IpStatus=(ex is TimeoutException?"IP 查询超时":ex is System.Net.Http.HttpRequestException?"IP 查询网络连接失败":"IP 查询读取失败")+" · 保留上次成功结果，可重试";}
@@ -80,25 +80,60 @@ namespace CodexAccountDock
                     if(!disposed && current==ipGeneration){ipBusy=false;Canvas.IpBusy=false;Canvas.Invalidate();}
                 }
             }
+            internal static void CheckProviderResponse(System.Net.Http.HttpResponseMessage response)
+            {
+                IEnumerable<string> flags;
+                if(response.Headers.TryGetValues("cf-mitigated",out flags) &&
+                    flags.Any(v=>string.Equals(v,"challenge",StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("browser-verification");
+                if(!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("http-"+(int)response.StatusCode);
+            }
+            internal static string ProviderError(Exception error)
+            {
+                if(error is OperationCanceledException || error is TimeoutException)return "查询超时";
+                if(error is System.Net.Http.HttpRequestException)return "网络连接失败";
+                if(error is FormatException || error is ArgumentException)return "未读到有效 IP";
+                switch(error.Message){
+                    case "browser-verification":return "原站需要浏览器验证";
+                    case "http-403":return "来源拒绝访问 (403)";
+                    case "http-429":return "查询频繁，请稍后重试";
+                }
+                return error.Message.StartsWith("http-5",StringComparison.Ordinal)?"来源服务暂不可用":"查询失败";
+            }
             private async Task RefreshOtherIp()
             {
                 if(ipBusy){CancelIp("查询已取消");return;}
-                ipBusy=true;Canvas.IpBusy=true;int provider=Canvas.IpProvider;
+                var watch=Stopwatch.StartNew();ipBusy=true;Canvas.IpBusy=true;int provider=Canvas.IpProvider;
                 int current=++ipGeneration;var request=new CancellationTokenSource();ipOperation=request;
                 Canvas.IpStatus="正在查询所选来源…";Canvas.Invalidate();
                 try{
                     using(var client=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromSeconds(25)}){
                         client.MaxResponseContentBufferSize=1024*1024;
                         var response=await client.GetAsync(provider==1?"https://my.ippure.com/v1/info":"https://cleanip.io/cli",request.Token);
-                        using(response){response.EnsureSuccessStatusCode();string raw=await response.Content.ReadAsStringAsync();string report;
-                        if(provider==1){var r=JsonUtil.Dict(JsonUtil.Serializer.DeserializeObject(raw));if(string.IsNullOrEmpty(JsonUtil.Text(r,"ip")))throw new FormatException();
+                        using(response){
+                        CheckProviderResponse(response);
+                        string raw=await response.Content.ReadAsStringAsync();
+                        if(string.IsNullOrWhiteSpace(raw) || raw.TrimStart().StartsWith("<",StringComparison.Ordinal))
+                            throw new FormatException();
+                        string report;
+                        if(provider==1){var r=JsonUtil.Dict(JsonUtil.Serializer.DeserializeObject(raw));System.Net.IPAddress parsed;if(!System.Net.IPAddress.TryParse(JsonUtil.Text(r,"ip"),out parsed))throw new FormatException();
                             report="出口 IP："+JsonUtil.Text(r,"ip")+"\n\n地区："+JsonUtil.Text(r,"country")+" / "+JsonUtil.Text(r,"city")+"\n\n运营商："+JsonUtil.Text(r,"asOrganization")+"\n\nASN："+Convert.ToString(JsonUtil.Value(r,"asn"))+"\n\n风险分："+Convert.ToString(JsonUtil.Value(r,"fraudScore"))+"（不是原来源的信任分）\n\n住宅 IP："+(JsonUtil.Value(r,"isResidential") is bool?((bool)JsonUtil.Value(r,"isResidential")?"是":"否"):"未提供");
-                        }else{if(raw.IndexOf("<html",StringComparison.OrdinalIgnoreCase)>=0||raw.IndexOf("<!doctype",StringComparison.OrdinalIgnoreCase)>=0)throw new FormatException();report=System.Text.RegularExpressions.Regex.Replace(raw,@"\x1B\[[0-?]*[ -/]*[@-~]","");}
+                        }else{report=System.Text.RegularExpressions.Regex.Replace(raw,@"\x1B\[[0-?]*[ -/]*[@-~]","");if(string.IsNullOrEmpty(ResetCanvas.ProviderField(report,"IP")))throw new FormatException();}
                         if(disposed||request.IsCancellationRequested||current!=ipGeneration)return;
-                        Canvas.ProviderReports[provider]=report;Canvas.ProviderTimes[provider]=DateTime.Now.ToString("MM-dd HH:mm:ss");Canvas.IpStatus="查询完成 · 所选网站的出口可能与 ChatGPT 出口不同";
+                        Canvas.ProviderErrors[provider]=null;Canvas.ProviderReports[provider]=report;Canvas.MarkIpSuccess(provider,watch.Elapsed);Canvas.IpStatus="查询完成 · 浏览器出口可能不同";
                         }
                     }
-                }catch(Exception){if(!disposed&&current==ipGeneration)Canvas.IpStatus=request.IsCancellationRequested?"查询已取消":"查询失败 · 保留上次结果，可重试";}
+                }catch(Exception ex){
+                    if(!disposed && current==ipGeneration){
+                        if(request.IsCancellationRequested)Canvas.IpStatus="查询已取消";
+                        else{
+                            string reason=ProviderError(ex);
+                            Canvas.ProviderErrors[provider]=reason;
+                            Canvas.IpStatus=reason+" · 可打开原站"+(Canvas.ProviderReports[provider]==null?"":" · 显示上次结果");
+                        }
+                    }
+                }
                 finally{if(object.ReferenceEquals(ipOperation,request))ipOperation=null;request.Dispose();if(!disposed&&current==ipGeneration){ipBusy=false;Canvas.IpBusy=false;Canvas.Invalidate();}}
             }
             private async Task RefreshForecast()
@@ -189,7 +224,11 @@ namespace CodexAccountDock
             internal ResetForecast Forecast=new ResetForecast();
             internal IpQueryResult IpResult;
             internal int IpProvider;
-            internal readonly string[] ProviderReports=new string[3],ProviderTimes=new string[3];
+            internal readonly string[] ProviderReports=new string[3],ProviderTimes=new string[3],ProviderErrors=new string[3];
+            internal void MarkIpSuccess(int provider,TimeSpan elapsed)
+            {
+                ProviderTimes[provider]=DateTime.Now.ToString("MM-dd HH:mm:ss")+" · "+elapsed.TotalSeconds.ToString("0.0")+" 秒";
+            }
             internal string IpStatus="尚未查询 · 点击“手动刷新”读取当前软件出口 IP";
             internal string ForecastStatus="尚未查询 · 点击“刷新预告”读取公开消息";
             internal bool IpBusy,ForecastBusy;
@@ -283,11 +322,12 @@ namespace CodexAccountDock
                     DrawGaugeLabels(g,new Rectangle(scoreCard.X+16,scoreCard.Y+159,scoreCard.Width-32,23));
 
                     Rectangle identity=new Rectangle(innerX,scoreCard.Bottom+12,innerW,ipHeight);Glass(g,identity,18,Color.FromArgb(158,theme.PanelTop),theme.Rim);
-                    Label(g,"ChatGPT 出口 IP",20,new Rectangle(identity.X+16,identity.Y+10,identity.Width-32,27),true,Color.White,false);
+                    Label(g,narrow?"出口 IP":"ChatGPT 出口 IP",20,new Rectangle(identity.X+16,identity.Y+10,identity.Width-142,27),true,Color.White,false);
+                    Button(g,new Rectangle(identity.Right-112,identity.Y+9,96,28),"复制 IP","copyIp",theme);
                     DrawIpAddress(g,value.Ip,new Rectangle(identity.X+16,identity.Y+39,identity.Width-32,narrow?48:42),narrow,theme);
                     string place=Join(" · ",value.CountryCode,value.Country,value.Region,value.City);
                     Field(g,"地区  "+Unknown(place),17,new Rectangle(identity.X+16,identity.Y+(narrow?91:86),identity.Width-32,27),true,Color.White);
-                    Field(g,"线路  "+Unknown(value.Route)+"   ·   "+Unknown(value.FetchedAt),16,new Rectangle(identity.X+16,identity.Y+(narrow?117:111),identity.Width-32,24),false,Color.FromArgb(226,243,248));
+                    Field(g,"线路  "+Unknown(value.Route)+"   ·   "+(ProviderTimes[0]??Unknown(value.FetchedAt)),16,new Rectangle(identity.X+16,identity.Y+(narrow?117:111),identity.Width-32,24),false,Color.FromArgb(226,243,248));
 
                     int detailY=identity.Bottom+12;
                     int gap=twoColumns?12:0;
@@ -342,7 +382,7 @@ namespace CodexAccountDock
             private void DrawProvider(Graphics g,Rectangle view,ThemeLook theme){
                 Glass(g,view,22,Color.FromArgb(165,theme.PanelBottom),theme.Rim);
                 Label(g,IpProvider==1?"IPPure":"CleanIP",26,new Rectangle(view.X+18,view.Y+12,view.Width-36,36),true,Color.White,false);
-                Label(g,ProviderTimes[IpProvider]==null?"尚未查询":("上次成功："+ProviderTimes[IpProvider]),15,new Rectangle(view.X+18,view.Y+50,view.Width-36,26),false,Color.White,false);
+                Label(g,ProviderTimes[IpProvider]==null?(ProviderErrors[IpProvider]??"尚未查询"):((ProviderErrors[IpProvider]==null?"":ProviderErrors[IpProvider]+" · ")+"上次成功 "+ProviderTimes[IpProvider]),15,new Rectangle(view.X+18,view.Y+50,view.Width-36,26),false,Color.White,false);
                 string text=ProviderReports[IpProvider]??"";bool ready=text.Length>0;
                 string ip=ProviderField(text,IpProvider==1?"出口 IP":"IP"),place=ProviderField(text,IpProvider==1?"地区":"归属地"),isp=ProviderField(text,IpProvider==1?"运营商":"运营商 / ASN");
                 string scoreLine=ProviderField(text,IpProvider==1?"风险分":"CleanIP 评分");
@@ -353,8 +393,8 @@ namespace CodexAccountDock
                 int x=view.X+18,y=view.Y+84-ipScroll;
                 var identity=new Rectangle(x,y,width,108);Glass(g,identity,18,Color.FromArgb(190,theme.PanelTop),theme.Rim);
                 Label(g,"当前来源出口",17,new Rectangle(x+16,y+10,width-32,23),false,Color.White,false);
-                DrawIpAddress(g,ready?Unknown(ip):"等待查询",new Rectangle(x+16,y+38,width-32,40),LayoutWidth<480,theme);
-                Field(g,ready?Unknown(place):"点击右上角查询 IP",17,new Rectangle(x+16,y+79,width-32,23),false,Color.White);
+                DrawIpAddress(g,ready?Unknown(ip):(ProviderErrors[IpProvider]==null?"等待查询":"暂无结果"),new Rectangle(x+16,y+38,width-32,40),LayoutWidth<480,theme);
+                Field(g,ready?Unknown(place):(ProviderErrors[IpProvider]==null?"点击右上角查询 IP":"可点「打开原站」查看"),17,new Rectangle(x+16,y+79,width-32,23),false,Color.White);
                 y+=120;var rating=new Rectangle(x,y,width,132);Glass(g,rating,18,Color.FromArgb(190,theme.PanelTop),theme.Rim);
                 Label(g,IpProvider==1?"风险评分":"CleanIP 纯净度",20,new Rectangle(x+16,y+12,width-32,28),true,Color.White,false);
                 Label(g,score,42,new Rectangle(x+16,y+48,100,50),true,theme.Accent,false);
@@ -369,7 +409,9 @@ namespace CodexAccountDock
                 y+=246;Field(g,"仅表示访问此来源的出口；不代表 Codex 实际线路。",16,new Rectangle(x+4,y,width-8,42),false,Color.White);
                 hitClip=null;g.Restore(state);
                 if(ipScrollMax>0){int h=Math.Max(20,body.Height*body.Height/total);int sy=body.Y+(body.Height-h)*ipScroll/ipScrollMax;using(var brush=new SolidBrush(Color.FromArgb(200,theme.Accent)))g.FillRectangle(brush,new Rectangle(view.Right-7,sy,3,h));}
-                Button(g,new Rectangle(view.X+18,view.Bottom-40,150,30),"打开原站 ↗","providerWeb",theme);
+                int actionWidth=Math.Min(150,(view.Width-48)/2);
+                Button(g,new Rectangle(view.X+18,view.Bottom-40,actionWidth,30),"打开原站 ↗","providerWeb",theme);
+                if(ready)Button(g,new Rectangle(view.X+30+actionWidth,view.Bottom-40,actionWidth,30),"复制 IP","copyIp",theme);
             }
             internal static string ProviderField(string report,string key){
                 foreach(string raw in (report??"").Split('\n')){string line=raw.Trim();if(!line.StartsWith(key,StringComparison.OrdinalIgnoreCase))continue;
@@ -725,6 +767,14 @@ namespace CodexAccountDock
                     }
                     else if(hit.Kind=="ipSource" || hit.Kind=="ipPure" || hit.Kind=="cleanIp"){
                         if(IpBusy)return;IpProvider=hit.Kind=="ipPure"?1:hit.Kind=="cleanIp"?2:0;ipScroll=0;IpStatus="已选择 "+(IpProvider==0?"ip.net.coffee":IpProvider==1?"IPPure":"CleanIP")+" · 点击查询刷新";Invalidate();
+                    }
+                    else if(hit.Kind=="copyIp"){
+                        string value=IpProvider==0?(IpResult==null?"":IpResult.Ip):ProviderField(ProviderReports[IpProvider],IpProvider==1?"出口 IP":"IP");
+                        string address=(value??"").Trim().Split(' ','\t')[0];
+                        System.Net.IPAddress parsed;
+                        if(!System.Net.IPAddress.TryParse(address,out parsed))IpStatus="当前没有可复制的 IP";
+                        else try{Clipboard.SetText(address);IpStatus="已复制 IP · "+(ProviderTimes[IpProvider]??"上次查询结果");}catch{IpStatus="剪贴板正忙，请重试";}
+                        Invalidate();
                     }
                     else if(hit.Kind=="providerWeb"){try{Process.Start(new ProcessStartInfo(IpProvider==1?"https://ippure.com/":IpProvider==2?"https://cleanip.io/":"https://ip.net.coffee/gpt/"){UseShellExecute=true});}catch{}}
                     else if(hit.Kind=="source" && ResetFeed.IsSafeSource(Forecast.SourceUrl)){try{Process.Start(new ProcessStartInfo(Forecast.SourceUrl) {UseShellExecute=true});}catch{}}

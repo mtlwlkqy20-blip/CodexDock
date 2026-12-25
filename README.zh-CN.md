@@ -16,11 +16,13 @@ CodexDock 将多账号切换、额度与订阅查询、本地会话和项目入�
 
 ## 账号工作台
 
+**3.0.5 r1** 支持按剩余额度排序，保留手动顺序和错峰发送顺序。错峰计划新增今日统计、下轮倒计时和失败详情。IP 查询可复制出口地址，查看耗时及上次成功时间。更新下载时显示速度与预计剩余时间。关闭登录窗口时，如果剪贴板未变化，程序会清除本次复制的登录链接。
+
 | 功能 | 可以做什么 |
 | --- | --- |
-| [多账号管理](docs/GUIDE.md#accounts) | 添加账号、调整顺序、分页查看，切换已保存的登录状态。 |
+| [多账号管理](docs/GUIDE.md#accounts) | 按 Ctrl + F 搜索邮箱、备注或方案，编辑备注并定位账号。支持分页、排序和切换账号。 |
 | [额度与 Token](docs/GUIDE.md#quota) | 手动刷新各账号可查询的额度、恢复时间、重置卡次数和累计 Token 信息。 |
-| [重置卡有效期](docs/GUIDE.md#reset-cards) | 自动读取服务返回的发放与到期时间，在临期阶段显示系统托盘提醒。 |
+| [重置卡](docs/GUIDE.md#reset-cards) | 查看有效期、临期提醒和使用记录。刷新和核对不会扣卡，最终确认才会提交使用请求。 |
 | [订阅时间](docs/GUIDE.md#subscription) | 查看当前周期、权益截止、续费及自动续费信息，也可单独保留本机到期记录。 |
 | [邀请好友](docs/GUIDE.md#invitations) | 读取个人或工作区邀请资格，填写收件邮箱，经确认后发送邀请。 |
 | [错峰计划](docs/GUIDE.md#schedule) | 可选「每5小时5分一轮」和「每天重复」。按账号间隔依次发送，支持预览顺序、分别设置内容及调整下一轮时间。 |
@@ -96,7 +98,7 @@ v3.0.5 的 **软件设置** 集中管理开机自启、外观、检查更新和�
 | **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-portable.zip) |
 | **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-portable.zip) |
 
-**已安装 3.0.5 却没有复制按钮？** 本次修订沿用原版本号，软件不会提示同版本更新。请备份 data，退出托盘程序，重新下载对应版本并覆盖到原目录。
+**从早期 3.0.5 升级** 请手动下载对应版本一次。先备份 `data`，从托盘退出后覆盖到原目录。软件设置显示 **3.0.5 r1** 即为本次修订，此后可识别带有更高修订号的同版本更新。
 
 Pet 版的安装版与便携版均包含白龙桌宠 1.9.0 轻量安装器，完整安装或解压后，点击 **Codex 桌宠 → 安装内置桌宠** 完成安装与自动关联。各文件的 SHA256 见发行页中的 `SHA256SUMS.txt`，可用于核对下载是否完整。
 

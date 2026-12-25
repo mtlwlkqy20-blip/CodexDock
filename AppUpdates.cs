@@ -38,9 +38,26 @@ namespace CodexAccountDock
 #endif
             }
         }
+        // Same-tag revisions are opt-in. A release without the marker is the original build.
+        internal const int CurrentRevision=1;
+        const string RevisionMarker=@"(?m)^\s*<!--\s*CodexDock revision:\s*(\d{1,8})\s*-->\s*$";
+        internal static int ReadRevision(string notes)
+        {
+            var matches=System.Text.RegularExpressions.Regex.Matches(notes??"",RevisionMarker);
+            return matches.Count==1?int.Parse(matches[0].Groups[1].Value,CultureInfo.InvariantCulture):0;
+        }
+        internal static bool Newer(Release r)
+        {
+            return r.Version>Current || (r.Version==Current && r.Revision>CurrentRevision);
+        }
+        internal static string DisplayVersion(Version value,int revision)
+        {
+            return value.ToString()+(revision>0?" r"+revision:"");
+        }
         internal sealed class Release
         {
             internal Version Version;
+            internal int Revision;
             internal string Notes,Url,Sha,Name;
             internal long Bytes;
         }
@@ -73,7 +90,7 @@ namespace CodexAccountDock
             string expected=Repository+"/releases/download/"+tag+"/"+name;
             long bytes=JsonUtil.Long(asset,"size",0);
             if(url!=expected || bytes<=0 || bytes>1200L*1024*1024 || !System.Text.RegularExpressions.Regex.IsMatch(digest,"^sha256:[a-fA-F0-9]{64}$"))throw new InvalidDataException("安装包地址或校验信息无效");
-            return new Release {Version=version,Name=name,Url=url,Bytes=bytes,Sha=digest.Substring(7),Notes=JsonUtil.Text(root,"body")};
+            return new Release {Version=version,Revision=ReadRevision(JsonUtil.Text(root,"body")),Name=name,Url=url,Bytes=bytes,Sha=digest.Substring(7),Notes=JsonUtil.Text(root,"body")};
         }
         internal static async Task<Release> Check(CancellationToken token)
         {
@@ -91,7 +108,8 @@ namespace CodexAccountDock
         }
         private static string ReadableNotes(string text)
         {
-            text=System.Text.RegularExpressions.Regex.Replace(text??"","!\\[[^\\]]*\\]\\([^)]+\\)","");
+            text=System.Text.RegularExpressions.Regex.Replace(text??"",RevisionMarker,"");
+            text=System.Text.RegularExpressions.Regex.Replace(text,"!\\[[^\\]]*\\]\\([^)]+\\)","");
             text=System.Text.RegularExpressions.Regex.Replace(text,"\\[([^\\]]+)\\]\\([^)]+\\)","$1");
             text=System.Text.RegularExpressions.Regex.Replace(text,"(?m)^#{1,6}\\s+","");
             text=text.Replace("**","").Replace("`","").Trim();
@@ -100,7 +118,7 @@ namespace CodexAccountDock
         internal static async void CheckAutomatically(NotifyIcon tray)
         {
             if(!Automatic)return;
-            try {var release=await Check(CancellationToken.None);if(release.Version>Current && tray.Visible)tray.ShowBalloonTip(12000,"发现账号助手新版本",release.Version+" · 在外观菜单或托盘打开软件更新查看详情。",ToolTipIcon.Info);}catch { }
+            try {var release=await Check(CancellationToken.None);if(Newer(release) && tray.Visible)tray.ShowBalloonTip(12000,"发现 CodexDock 更新",DisplayVersion(release.Version,release.Revision)+" · 在软件设置中查看详情。",ToolTipIcon.Info);}catch { }
         }
         internal static void Show(Form owner)
         {
@@ -134,7 +152,7 @@ namespace CodexAccountDock
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             if(folder==null)folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CodexDock","Updates");
             Directory.CreateDirectory(folder);
-            string ready=Path.Combine(folder,release.Name),part=ready+".part";
+            string ready=Path.Combine(folder,release.Name),part=ready+"."+release.Sha.Substring(0,16)+".part";
             if(await Verify(ready,release))return ready;
             if(File.Exists(part) && new FileInfo(part).Length>release.Bytes)File.Delete(part);
             long offset=File.Exists(part)?new FileInfo(part).Length:0;
@@ -400,14 +418,14 @@ namespace CodexAccountDock
                 general.Controls.Add(Toggle("自动检查新版本","只检查与提醒，下载由你开始",Automatic,delegate(bool value){Automatic=value;},true),0,2);
                 var openUpdates=MakeButton("查看版本与更新内容  ›");openUpdates.Dock=DockStyle.Fill;openUpdates.Click+=delegate {SelectPage(2);};
                 general.Controls.Add(openUpdates,0,3);
-                general.Controls.Add(new SettingsReading {Text="当前版本  "+Current.ToString(3)+" · "+Edition+"\r\n快捷唤出  Ctrl + Alt + D\r\n关闭主窗口后可从系统托盘找回。",Dock=DockStyle.Fill},0,4);
+                general.Controls.Add(new SettingsReading {Text="当前版本  "+DisplayVersion(Current,CurrentRevision)+" · "+Edition+"\r\n快捷唤出  Ctrl + Alt + D\r\n关闭主窗口后可从系统托盘找回。",Dock=DockStyle.Fill},0,4);
                 general.Controls.Add(Caption("本机文件与备份",17),0,6);
                 general.Controls.Add(new SettingsReading {Text="账号、项目绑定和错峰计划保存在 data 文件夹。\r\n升级前可备份这个文件夹，换电脑后需重新登录。",Dock=DockStyle.Fill},0,7);
                 general.Controls.Add(SettingsColumns(FolderAction("打开数据目录  ↗",PortablePaths.Data),FolderAction("打开程序目录  ↗",PortablePaths.Root)),0,8);
                 var appearance=BuildAppearancePage();
                 var updates=Page(38,32,29,12,32,0,62,62);
                 updates.Controls.Add(Caption("软件更新",17),0,0);
-                version.Text="当前版本  "+Current.ToString(3)+" · "+Edition;
+                version.Text="当前版本  "+DisplayVersion(Current,CurrentRevision)+" · "+Edition;
                 version.Dock=DockStyle.Fill;version.Font=SettingsFont(13);version.ForeColor=HeadingInk;
                 updates.Controls.Add(version,0,1);
                 status.Dock=DockStyle.Fill;status.Font=SettingsFont(12);status.ForeColor=HeadingInk;status.Text="尚未检查新版本";
@@ -572,14 +590,35 @@ namespace CodexAccountDock
             {
                 if(busy)return;busy=true;check.Enabled=download.Enabled=install.Enabled=false;
                 operation=new CancellationTokenSource();status.Text="正在检查 GitHub 正式版…";
-                try {release=await Check(operation.Token);if(IsDisposed)return;ready=null;notes.Text=ReadableNotes(release.Notes);version.Text="当前 "+Current.ToString(3)+" · "+Edition+"      最新正式版 "+release.Version.ToString(3);status.Text=release.Version>Current?"发现新版本，可以下载更新":release.Version==Current?"已是最新正式版":"当前版本高于最新正式版";download.Enabled=release.Version>Current;progress.Value=0;progress.Visible=false;}
+                try {
+                    release=await Check(operation.Token);if(IsDisposed)return;
+                    ready=null;notes.Text=ReadableNotes(release.Notes);
+                    version.Text="当前 "+DisplayVersion(Current,CurrentRevision)+" · "+Edition+"    正式版 "+DisplayVersion(release.Version,release.Revision);
+                    download.Enabled=Newer(release);
+                    status.Text=download.Enabled?(release.Version==Current?"发现同版本修订，可下载更新":"发现新版本，可以下载更新"):
+                        release.Version<Current || (release.Version==Current && release.Revision<CurrentRevision)?"本机构建较新，无需更新":"已是最新正式版";
+                    progress.Value=0;progress.Visible=false;
+                }
                 catch(Exception ex){if(!IsDisposed)status.Text="检查未完成 · "+ex.Message;}
                 finally {busy=false;if(!IsDisposed)check.Enabled=true;operation.Dispose();operation=null;}
             }
             private async Task DownloadNow()
             {
                 if(release==null)return;busy=true;check.Enabled=false;download.Text="暂停下载";progress.Visible=true;operation=new CancellationTokenSource();
-                try {ready=await Download(release,delegate(long bytes){if(IsDisposed)return;progress.Value=(int)(bytes*1000/release.Bytes);status.Text="正在下载 "+(bytes/1000000d).ToString("0.0")+" / "+(release.Bytes/1000000d).ToString("0.0")+" MB";},operation.Token);if(!IsDisposed){status.Text="下载完成 · SHA256 校验通过";install.Enabled=true;}}
+                install.Enabled=false;ready=null;
+                var elapsed=Stopwatch.StartNew();long initial=-1;
+                try {ready=await Download(release,delegate(long bytes){
+                    if(IsDisposed)return;
+                    progress.Value=(int)(bytes*1000/release.Bytes);
+                    if(initial<0){initial=bytes;elapsed.Restart();}
+                    double rate=(bytes-initial)/Math.Max(0.01,elapsed.Elapsed.TotalSeconds);
+                    status.Text=string.Format("{0:0.0}/{1:0.0} MB",bytes/1000000d,release.Bytes/1000000d);
+                    if(rate>0 && elapsed.ElapsedMilliseconds>=500){
+                        double seconds=Math.Ceiling((release.Bytes-bytes)/rate);
+                        status.Text+=" · "+(rate>=1000000?(rate/1000000).ToString("0.0")+" MB/s":(rate/1000).ToString("0")+" KB/s")+
+                            " · 约 "+(seconds>=60?Math.Ceiling(seconds/60)+" 分":seconds+" 秒");
+                    }
+                },operation.Token);if(!IsDisposed){progress.Value=1000;status.Text="下载完成 · SHA256 校验通过";install.Enabled=true;}}
                 catch(OperationCanceledException){if(!IsDisposed)status.Text="下载已暂停，可继续下载";}
                 catch(Exception ex){if(!IsDisposed)status.Text=operation.IsCancellationRequested?"下载已暂停，可继续下载":"下载未完成 · "+ex.Message;}
                 finally {busy=false;if(!IsDisposed){check.Enabled=true;download.Text=ready==null?"继续下载":"重新校验下载";}operation.Dispose();operation=null;}
@@ -598,6 +637,11 @@ namespace CodexAccountDock
             try {
                 string name="CodexDock-v9.0.0-"+Edition+"-Setup.exe";
                 string json="{\"tag_name\":\"v9.0.0\",\"assets\":[{\"name\":\""+name+"\",\"size\":123,\"digest\":\"sha256:"+new string('a',64)+"\",\"browser_download_url\":\""+Repository+"/releases/download/v9.0.0/"+name+"\"}]}";
+                if(Newer(new Release{Version=Current,Revision=CurrentRevision}) ||
+                   Newer(new Release{Version=Current,Revision=0}) ||
+                   !Newer(new Release{Version=Current,Revision=CurrentRevision+1}) ||
+                   ReadRevision("<!-- CodexDock revision: 2 -->\n修订说明")!=2 ||
+                   ReadRevision("3.0.5")!=0)throw new Exception("Revision comparison");
                 if(Current.Revision!=-1 || Parse(json,Edition).Version!=new Version(9,0,0))throw new Exception("Version parsing");
                 bool rejected=false;try{Parse(json.Replace("sha256:","md5:"),Edition);}catch(InvalidDataException){rejected=true;}if(!rejected)throw new Exception("Missing checksum accepted");
                 rejected=false;try{Parse(json.Replace("github.com/mtlwlkqy20-blip","evil.example/mtlwlkqy20-blip"),Edition);}catch(InvalidDataException){rejected=true;}if(!rejected)throw new Exception("Foreign download accepted");

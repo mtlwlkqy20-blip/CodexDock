@@ -827,19 +827,6 @@ namespace CodexAccountDock
             if (referenceSurface != null && !referenceSurface.IsDisposed) { referenceSurface.Visible = true; referenceSurface.BringToFront(); referenceSurface.FitContent(); }
         }
 
-        private void ShowResetCredits(AccountMeta account) {
-            var menu=new RoundedAppearanceMenu {Font=Palette.Font(11,false),Renderer=new BorderlessMenuRenderer(),ShowImageMargin=false,ForeColor=Color.White,BackColor=ThemeVisual.Current.PanelBottom};
-            menu.Items.Add("重置卡 · "+(account.ResetCredits<0?"待查询":account.ResetCredits+" 次"));
-            menu.Items.Add(new ToolStripSeparator());
-            var cards=account.ResetCreditDetails??new List<ResetCreditInfo>();
-            if(cards.Count==0)menu.Items.Add(account.ResetCredits==0?"暂无可用重置卡":"点击刷新额度，读取官方有效期");
-            foreach(var c in cards){menu.Items.Add(c.Summary()+" · "+c.LocalExpiry());DateTimeOffset d;if(DateTimeOffset.TryParse(c.GrantedAt,out d))menu.Items.Add("发放："+d.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));}
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("到期前 3 天 / 1 天 / 1 小时提醒");
-            menu.Items.Add("应用运行时提醒；时间按本机时区显示");
-            DateTimeOffset queried;menu.Items.Add("上次查询："+(DateTimeOffset.TryParse(account.LastQuotaAt,out queried)?queried.ToLocalTime().ToString("yyyy-MM-dd HH:mm"):"尚未读取"));
-            menu.Closed+=delegate {BeginInvoke(new Action(menu.Dispose));};RoundedAppearanceMenu.ShowInside(menu,this,Cursor.Position);
-        }
         private void ShowAccountMenu(AccountMeta account)
         {
             var menu = ThemeMenuColors.AccountMenu();
@@ -1516,7 +1503,7 @@ namespace CodexAccountDock
                 case "switch":if(account!=null)context.SwitchAccount(account);break;
                 case "delete":if(account!=null)context.DeleteAccount(account);break;
                 case "expiry":if(account!=null)EditExpiry(account);break;
-                case "reset-credits":if(account!=null)ShowResetCredits(account);break;
+                case "reset-credits":if(account!=null)context.OpenCredits(account,this);break;
                 case "tools":if(account!=null)OpenTools(account);break;
                 case "account-menu":if(account!=null)ShowAccountMenu(account);break;
             }

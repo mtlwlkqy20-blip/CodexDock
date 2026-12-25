@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('Standard','Pet')][string]$Edition='Standard',
     [string]$PetInstallerPath,
     [string]$ApprovedPetExePath,
@@ -60,6 +60,7 @@ $requiredInputs = @(
     'BackgroundDiagnostics.cs',
     'AppTypography.cs',
     'AccountUsageClient.cs',
+    'CreditRedemption.cs',
     'IpQueryClient.cs',
     'AccountOnlineTools.cs',
     'AccountToolsCanvas.cs',
@@ -184,6 +185,7 @@ $mainArguments = @(
     (Join-Path $projectRoot 'ThemeSelection.cs'),
     (Join-Path $projectRoot 'AppTypography.cs'),
     (Join-Path $projectRoot 'AccountUsageClient.cs'),
+    (Join-Path $projectRoot 'CreditRedemption.cs'),
     (Join-Path $projectRoot 'IpQueryClient.cs'),
     "/resource:$(Join-Path $projectRoot 'assets\background.jpg'),CodexAccountDock.Background.jpg"
 )

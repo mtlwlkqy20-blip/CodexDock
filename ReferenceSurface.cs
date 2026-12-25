@@ -26,6 +26,119 @@ namespace CodexAccountDock
         private Bitmap background;
         private string backgroundKey;
         private int pageIndex;
+        private int quotaSort;
+        private string locatedId="";
+        internal static List<AccountMeta> OrderAccounts(List<AccountMeta> list,int mode)
+        {
+            if(mode==0)return list;
+            return list.OrderByDescending(a=>mode==1?Palette.MainRemaining(a):Palette.HasSecondary(a)?a.SecondaryRemaining:-1).ToList();
+        }
+        private List<AccountMeta> VisibleOrder {get{return OrderAccounts(store.Settings.Accounts,quotaSort);}}
+        internal static bool MatchesSearch(AccountMeta a,string query)
+        {
+            string key=(query??"").Trim();
+            return new[]{a.Email,a.Note,a.Plan}.Any(s=>(s??"").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0);
+        }
+        private void FindAccount(AccountMeta initial=null)
+        {
+            if(owner.ReferenceBusy)return;
+            using(var dialog=new AccountFinder(store,VisibleOrder,initial)){
+                if(dialog.ShowDialog(owner)==DialogResult.OK && dialog.Chosen!=null){
+                    int index=VisibleOrder.IndexOf(dialog.Chosen);
+                    if(index>=0){locatedId=dialog.Chosen.Id;pageIndex=index/2;}
+                }
+                RefreshView();
+            }
+        }
+        internal sealed class AccountFinder:Form
+        {
+            readonly AccountStore store;
+            readonly List<AccountMeta> list;
+            readonly TextBox search=new TextBox(),note=new TextBox();
+            readonly ListBox results=new ListBox();
+            readonly Label feedback=new Label();
+            readonly Button apply,locate;
+            internal AccountMeta Chosen{get{return results.SelectedItem as AccountMeta;}}
+            internal AccountFinder(AccountStore data,List<AccountMeta> order,AccountMeta initial)
+            {
+                store=data;list=order;
+                var theme=ThemeVisual.Current;
+                Text="搜索与备注";FormBorderStyle=FormBorderStyle.FixedDialog;
+                StartPosition=FormStartPosition.CenterParent;ShowIcon=false;MinimizeBox=MaximizeBox=false;
+                AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+                BackColor=theme.PanelBottom;ForeColor=Color.White;ClientSize=new Size(464,408);
+                var heading=new Label{Text="搜索账号",Font=Palette.Font(16,true),Bounds=new Rectangle(18,14,425,32)};
+                var caption=new Label{Text="账号备注",Font=Palette.Font(13,true),Bounds=new Rectangle(18,252,185,30)};
+                feedback.Font=Palette.Font(11,true);feedback.SetBounds(180,251,265,27);feedback.TextAlign=ContentAlignment.MiddleRight;
+                foreach(var box in new[]{search,note}){
+                    box.BackColor=theme.PanelTop;box.ForeColor=Color.White;box.Font=Palette.Font(13,true);
+                    box.BorderStyle=BorderStyle.FixedSingle;box.AutoSize=false;
+                }
+                search.SetBounds(19,52,426,31);search.AccessibleName="按邮箱、备注或方案搜索";
+                note.SetBounds(19,282,426,31);note.MaxLength=32;note.AccessibleName="账号备注";
+                results.IntegralHeight=false;results.SetBounds(19,92,426,152);results.DrawMode=DrawMode.OwnerDrawFixed;
+                results.ItemHeight=37;Load+=delegate{results.ItemHeight=Math.Max(26,results.ClientSize.Height/4);};results.BorderStyle=BorderStyle.FixedSingle;results.BackColor=theme.PanelBottom;
+                results.DrawItem+=delegate(object sender,DrawItemEventArgs e){
+                    if(e.Index<0 || e.Index>=results.Items.Count)return;
+                    var a=(AccountMeta)results.Items[e.Index];
+                    bool selected=(e.State&DrawItemState.Selected)!=0;
+                    var r=e.Bounds;float u=r.Height/37f;
+                    using(var brush=new SolidBrush(selected?theme.PanelTop:theme.PanelBottom))e.Graphics.FillRectangle(brush,r);
+                    string suffix=string.IsNullOrEmpty(a.Note)?(a.Plan??"").ToUpperInvariant():a.Note;
+                    AppTypography.Draw(e.Graphics,a.Email,17*u,FontStyle.Bold,new RectangleF(r.X+8*u,r.Y,r.Width*.67f-10*u,r.Height),Color.White,StringAlignment.Near,true,"华文楷体");
+                    AppTypography.Draw(e.Graphics,suffix,16*u,FontStyle.Bold,new RectangleF(r.X+r.Width*.67f,r.Y,r.Width*.33f-10*u,r.Height),theme.Rim,StringAlignment.Far,true,"华文楷体");
+                };
+                apply=new HeaderButton("保存备注"){UseParentFill=true,Bounds=new Rectangle(19,346,206,43)};
+                locate=new HeaderButton("定位账号"){UseParentFill=true,Bounds=new Rectangle(239,346,206,43)};
+                heading.Text="搜索账号   ·   邮箱、备注或方案";
+                Controls.AddRange(new Control[]{search,heading,results,caption,feedback,note,apply,locate});
+                apply.CausesValidation=locate.CausesValidation=false;
+                note.Validating+=delegate(object sender,System.ComponentModel.CancelEventArgs e){
+                    if(ActiveControl!=results && ActiveControl!=search)return;
+                    if(!CanLeave())e.Cancel=true;else LoadNote();
+                };
+                search.TextChanged+=delegate{Reload(null);};
+                results.SelectedIndexChanged+=delegate{LoadNote();};
+                results.DoubleClick+=delegate{if(Chosen!=null)locate.PerformClick();};
+                apply.Click+=delegate{SaveNote();};
+                locate.Click+=delegate{if(Chosen!=null && CanLeave())DialogResult=DialogResult.OK;};
+                FormClosing+=delegate(object sender,FormClosingEventArgs e){
+                    if(DialogResult!=DialogResult.OK && e.CloseReason==CloseReason.UserClosing && !CanLeave())e.Cancel=true;
+                };
+                search.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Enter){locate.PerformClick();e.SuppressKeyPress=true;}};
+                note.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Enter){apply.PerformClick();e.SuppressKeyPress=true;}};
+                KeyPreview=true;KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();};
+                Reload(initial);
+            }
+            bool CanLeave()
+            {
+                if(Chosen==null || note.Text.Trim()==(Chosen.Note??""))return true;
+                var choice=MessageBox.Show(this,"是否保存当前账号的备注？","账号备注",MessageBoxButtons.YesNoCancel);
+                return choice==DialogResult.No || (choice==DialogResult.Yes && SaveNote());
+            }
+            bool SaveNote()
+            {
+                var a=Chosen;if(a==null)return false;
+                if(!store.Settings.Accounts.Contains(a) || store.IsPreview){feedback.Text="当前账号不可编辑";return false;}
+                string old=a.Note;a.Note=note.Text.Trim();
+                try{store.Save();results.Invalidate();feedback.Text="已保存";return true;}
+                catch{a.Note=old;feedback.Text="未能保存，请重试";return false;}
+            }
+            void LoadNote()
+            {
+                var a=Chosen;note.Text=a==null?"":a.Note??"";
+                apply.Enabled=locate.Enabled=note.Enabled=a!=null;
+                feedback.Text=a==null?"没有匹配的账号":"最多 32 个字符";
+            }
+            void Reload(AccountMeta focus)
+            {
+                results.BeginUpdate();results.Items.Clear();
+                foreach(var item in list.Where(a=>MatchesSearch(a,search.Text)))results.Items.Add(item);
+                if(results.Items.Count!=0)results.SelectedIndex=focus!=null && results.Items.Contains(focus)?results.Items.IndexOf(focus):0;
+                results.EndUpdate();LoadNote();
+            }
+        }
+
         private readonly Color white=Color.White;
         private static readonly string ChineseFamily=ChooseChineseFamily();
         private string PreviewBodyFamily
@@ -254,14 +367,15 @@ namespace CodexAccountDock
             return CardBaseHeight+Math.Max(1,Meters(a).Count)*MeterHeight;
         }
         private float CardsStart {get{return SingleAccount?348:365;}}
-        private float CardsEnd {get{return CardsStart+store.Settings.Accounts.Skip(pageIndex*2).Take(2).Sum(a=>MeasuredCardHeight(a)+10)+(store.Settings.Accounts.Count==0?150:0);}}
+        private float CardsEnd {get{return CardsStart+VisibleOrder.Skip(pageIndex*2).Take(2).Sum(a=>MeasuredCardHeight(a)+10)+(store.Settings.Accounts.Count==0?150:0);}}
         private float PageHeight {
             get {
                 if(store.Settings.Accounts.Count==0)return CardsEnd+77;
                 // Preserve the previous full two-card window height.
                 float content=2*(191+2*MeterHeight+10);
-                for(int i=0;i<store.Settings.Accounts.Count;i+=2){
-                    float pair=store.Settings.Accounts.Skip(i).Take(2).Sum(a=>MeasuredCardHeight(a)+10);
+                var ordered=VisibleOrder;
+                for(int i=0;i<ordered.Count;i+=2){
+                    float pair=ordered.Skip(i).Take(2).Sum(a=>MeasuredCardHeight(a)+10);
                     content=Math.Max(content,pair);
                 }
                 return 327+content+117;
@@ -343,9 +457,15 @@ namespace CodexAccountDock
                 for(int i=0;i<6;i++)MButton(g,new RectangleF(new[]{33,254,475}[i%3],156+i/3*54,new[]{212,212,212}[i%3],48),captions[i],commands[i],null,icons[i]);
                 MGlass(g,new RectangleF(33,269,653,30),false,true);MCheck(g,41,273.5f);MText(g,owner.ReferenceRefreshText,18,new RectangleF(70,269,600,30),white);
                 if(!SingleAccount){MGlass(g,new RectangleF(25,304,674,CardsEnd-304),false,true);MText(g,"我的账号",26,new RectangleF(43,304,380,CardsStart-304),white);}
+                if(store.Settings.Accounts.Count>0){
+                    float rowTop=SingleAccount?299:304;
+                    float top=rowTop+(CardsStart-rowTop-31)/2;
+                    MButton(g,new RectangleF(186,top,145,31),"搜索与备注","find-account");
+                    if(!SingleAccount)MButton(g,new RectangleF(344,top,164,31),quotaSort==0?"手动排序 ›":quotaSort==1?"额度优先 ›":"周额度优先 ›","quota-sort");
+                }
                 if(!SingleAccount)MeasuredMode(g,526,304+(CardsStart-304-31)/2);
                 else MeasuredMode(g,526,299+(CardsStart-299-31)/2);
-                float y=CardsStart;string active=store.ActiveId();var accounts=store.Settings.Accounts;
+                float y=CardsStart;string active=store.ActiveId();var accounts=VisibleOrder;
                 if(accounts.Count==0)MText(g,"添加账号，开始使用",26,new RectangleF(40,y,640,120),white,true,StringAlignment.Center);
                 for(int i=pageIndex*2;i<Math.Min(accounts.Count,pageIndex*2+2);i++){MeasuredCard(g,accounts[i],i,y,accounts[i].Id==active);y+=MeasuredCardHeight(accounts[i])+10;}
                 y=PageHeight-(SingleAccount?77:117);
@@ -362,12 +482,17 @@ namespace CodexAccountDock
             float left=x+22;
             using(var b=new LinearGradientBrush(new RectangleF(left,y+10,47,47),ThemeVisual.Blend(ThemeVisual.Current.ButtonTop,ThemeVisual.Current.Accent,.16f),ThemeVisual.Current.ButtonBottom,90f))g.FillEllipse(b,left,y+10,47,47);
             MText(g,(index+1).ToString("00"),26,new RectangleF(left,y+10,47,47),white,true,StringAlignment.Center);
-            MText(g,a.Email,27,new RectangleF(x+92,y+10,w-156,36),white);
+            float noteWidth=string.IsNullOrWhiteSpace(a.Note)?0:156;
+            if(a.Id==locatedId && !active)using(var path=Round(card,19))using(var p=new Pen(ThemeVisual.Current.Accent,2))g.DrawPath(p,path);
+            MText(g,a.Email,27,new RectangleF(x+92,y+10,w-156-noteWidth,36),white);
+            if(noteWidth>0)MText(g,a.Note,18,new RectangleF(x+w-64-noteWidth,y+10,noteWidth,36),white,true,StringAlignment.Far);
+            resetTips.Add(Tuple.Create(new RectangleF((x+92)*ReferenceFactor,(y+10)*ReferenceFactor,(w-156)*ReferenceFactor,36*ReferenceFactor),a.Email+(noteWidth>0?" · "+a.Note:"")));
             string plan=string.IsNullOrEmpty(a.Plan)?"未知":a.Plan.ToUpperInvariant();bool crown=plan=="PLUS"||plan=="PRO";
             if(crown)MIcon(g,"crown",new RectangleF(x+95,y+62,21,19),Color.FromArgb(246,232,189));
             MText(g,plan,21,new RectangleF(x+130,y+57,76,32),white);
             if(active){var badge=new RectangleF(x+219,y+60,95,26);using(var path=Round(badge,7))using(var b=new SolidBrush(ThemeVisual.Blend(ThemeVisual.Current.Accent,white,.38f)))g.FillPath(b,path);MText(g,"当前账号",18,badge,ThemeVisual.Blend(ThemeVisual.Current.PanelBottom,Color.Black,.36f),true,StringAlignment.Center);}
-            if(!SingleAccount){MeasuredArrow(g,new RectangleF(x+w-230,y+53,38,33),true,index>0,a);MeasuredArrow(g,new RectangleF(x+w-181,y+53,38,33),false,index<store.Settings.Accounts.Count-1,a);}
+            if(!SingleAccount && quotaSort==0){MeasuredArrow(g,new RectangleF(x+w-230,y+53,38,33),true,index>0,a);MeasuredArrow(g,new RectangleF(x+w-181,y+53,38,33),false,index<store.Settings.Accounts.Count-1,a);}
+            else MButton(g,new RectangleF(x+w-230,y+53,90,33),"备注","note",a);
             MButton(g,new RectangleF(x+w-129,y+53,113,33),"账号工具 ›","tools",a);
             var remove=new RectangleF(x+w-44,y+12,28,28);
             MGlass(g,remove,true);
@@ -663,7 +788,9 @@ namespace CodexAccountDock
             Hit hit=hits.LastOrDefault(h=>h.Box.Contains(p));
             if(hit!=null)
             {
-                if(hit.Command=="sort-up" || hit.Command=="sort-down")MoveAccount(hit.Account,hit.Command=="sort-up"?-1:1);
+                if(hit.Command=="find-account" || hit.Command=="note")FindAccount(hit.Account);
+                else if(hit.Command=="quota-sort"){quotaSort=(quotaSort+1)%3;pageIndex=0;locatedId="";RefreshView();}
+                else if(hit.Command=="sort-up" || hit.Command=="sort-down")MoveAccount(hit.Account,hit.Command=="sort-up"?-1:1);
                 else if(hit.Command=="page-prev")ChangePage(pageIndex-1);
                 else if(hit.Command=="page-next")ChangePage(pageIndex+1);
                 else owner.ReferenceCommand(hit.Command,hit.Account);
@@ -682,7 +809,8 @@ namespace CodexAccountDock
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if(e.KeyCode==Keys.PageUp)ChangePage(pageIndex-1);
+            if(e.Control && e.KeyCode==Keys.F)FindAccount();
+            else if(e.KeyCode==Keys.PageUp)ChangePage(pageIndex-1);
             else if(e.KeyCode==Keys.PageDown)ChangePage(pageIndex+1);
             else if(e.KeyCode==Keys.Home)ChangePage(0);
             else if(e.KeyCode==Keys.End)ChangePage(PageCount-1);
@@ -736,15 +864,19 @@ namespace CodexAccountDock
         }
         public bool VerifyLayout(){
             if(!store.IsPreview)return false;
-            var saved=store.Settings.Accounts;int page=pageIndex;
+            var saved=store.Settings.Accounts;int page=pageIndex,sort=quotaSort;
             try{for(int count=0;count<=5;count++){
                 store.Settings.Accounts=Enumerable.Range(0,count).Select(i=>new AccountMeta{Id="v3-test-"+i,Email="test"+i+"@example.com",Plan=i%3==0?"plus":i%3==1?"pro":"free",PrimaryRemaining=70,SecondaryRemaining=40}).ToList();
+                for(quotaSort=0;quotaSort<3;quotaSort++)
                 for(pageIndex=0;pageIndex<PageCount;pageIndex++)using(var bitmap=new Bitmap(1024,ArtHeight))using(var g=Graphics.FromImage(bitmap)){
                     PaintCanvas(g);var bounds=new RectangleF(0,0,1024,ArtHeight);
                     if(hits.Any(h=>!bounds.Contains(h.Box)))return false;
-                    var visible=store.Settings.Accounts.Skip(pageIndex*2).Take(2).ToArray();
+                    if(count>0 && !hits.Any(h=>h.Command=="find-account"))return false;
+                    if(count>1 && !hits.Any(h=>h.Command=="quota-sort"))return false;
+                    if(quotaSort>0 && hits.Any(h=>h.Command=="sort-up" || h.Command=="sort-down"))return false;
+                    var visible=VisibleOrder.Skip(pageIndex*2).Take(2).ToArray();
                     foreach(var a in visible){
-                        foreach(string command in (owner.ReferenceDetailed?new[]{"tools","refresh-one","account-menu","delete"}:new[]{"tools","refresh-one","delete"}))if(!hits.Any(h=>h.Account==a&&h.Command==command))return false;
+                        foreach(string command in (owner.ReferenceDetailed?new[]{"tools","refresh-one","reset-credits","delete"}:new[]{"tools","refresh-one","delete"}))if(!hits.Any(h=>h.Account==a&&h.Command==command))return false;
                         if(Palette.IsPro(a)&&Meters(a).Any(m=>m.Item1.StartsWith("短")))return false;
                     }
 #if NO_DESKTOP_PET
@@ -753,7 +885,7 @@ namespace CodexAccountDock
                     if(hits.Count(h=>h.Command=="desktop-pet")!=1)return false;
 #endif
                 }
-            }return true;}finally{store.Settings.Accounts=saved;pageIndex=page;Invalidate();}
+            }return true;}finally{store.Settings.Accounts=saved;quotaSort=sort;pageIndex=page;Invalidate();}
         }
         public bool VerifyLegacyLayout()
 

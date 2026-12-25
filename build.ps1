@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $output = Join-Path $root 'bin'
 $compiler = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -21,6 +21,7 @@ $compileArguments += @("$root\DynamicBackground.cs", "$root\MediaVideoDecoder.cs
 $compileArguments += "$root\BackgroundDiagnostics.cs"
 $compileArguments += "$root\AppTypography.cs"
 $compileArguments += "$root\AccountUsageClient.cs"
+$compileArguments += "$root\CreditRedemption.cs"
 $compileArguments += "$root\IpQueryClient.cs"
 $compileArguments += @("$root\AccountOnlineTools.cs", "$root\ModelEvidence.cs", "$root\AccountToolsDiagnostics.cs")
 $compileArguments += @("$root\AccountToolsCanvas.cs", "$root\AccountToolsView.cs")
