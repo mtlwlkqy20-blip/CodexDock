@@ -8,7 +8,9 @@
 
 Manage multiple Codex accounts from the Windows system tray. Check remaining quotas and reset times side by side, switch accounts, or reopen a project with its linked account. Press **Ctrl + Alt + D** to bring up the dashboard.
 
-**New in 3.0.5 r1** · Press **Ctrl + F** on the dashboard to find accounts by email, note or plan. Sort by remaining quota without changing the sending order. Track daily results and the next scheduled round, copy exit IPs and see download speed and estimated time left. When the login window closes, CodexDock clears the link it copied if the clipboard is unchanged.
+**3.0.5 r2 · Search and notes** — Press **Ctrl + F** on the dashboard to search by email, note or plan. The dialog follows your theme and adapts to the available screen space and Windows display scaling. Hover over a truncated address to see it in full. Edit the selected account’s note or jump to its card without switching accounts.
+
+**Also in 3.0.5** · Sort by remaining quota without changing the sending order. Track daily results and the next scheduled round, copy exit IPs and see download speed and estimated time left. When the login window closes, CodexDock clears the link it copied if the clipboard is unchanged.
 
 The app interface and illustrated guide are in Simplified Chinese. [View the full-resolution dashboard](docs/dashboard.png).
 
@@ -24,7 +26,7 @@ The app interface and illustrated guide are in Simplified Chinese. [View the ful
 | **Pet** | Standard plus the Bailong desktop pet installer | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-portable.zip) |
 
 - **First launch** — Run the installer or extract the entire ZIP to a writable folder and open `CodexDock.exe`. Select **添加账号** (Add account). With the native Codex CLI, choose **复制登录链接** (Copy sign-in link) and paste it into your preferred browser, profile or private window on this PC. You can also choose **默认浏览器打开** to use the default browser. Keep the dialog open until sign-in finishes and never share the link.
-- **Upgrading from an earlier v3.0.5 build?** Download your edition manually once, back up `data`, exit from the tray and upgrade in the same folder. Check for **3.0.5 r1** in Settings. This build can detect later revisions marked on the same release.
+- **Already on 3.0.5 r1?** Open **软件设置 → 更新与维护 → 检查更新** to get **3.0.5 r2**. If Settings shows only 3.0.5 without a revision, back up `data`, exit from the tray and install the matching edition in the same folder once.
 - **Pet edition** — Choose **Codex 桌宠 → 安装内置桌宠** to install and link Bailong 1.9.0. Both Pet packages include the lightweight installer (about 75 MB). Keep the `extras` folder. Download character animations on demand in the pet settings.
 - **Upgrading from CodexAccountDock** — Older versions check the previous repository URL. Download the matching edition manually once. Exit from the tray, back up `data`, and install into the original directory. For portable installations, preserve `data` when replacing files. Launch **CodexDock** using the new shortcut or executable.
 - **Future updates** — Open **软件设置 → 更新与维护** to read release notes, download, pause, resume and install after verification. Automatic checks only notify you. You choose when to download.

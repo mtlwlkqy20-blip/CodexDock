@@ -39,7 +39,7 @@ namespace CodexAccountDock
             }
         }
         // Same-tag revisions are opt-in. A release without the marker is the original build.
-        internal const int CurrentRevision=1;
+        internal const int CurrentRevision=2;
         const string RevisionMarker=@"(?m)^\s*<!--\s*CodexDock revision:\s*(\d{1,8})\s*-->\s*$";
         internal static int ReadRevision(string notes)
         {
