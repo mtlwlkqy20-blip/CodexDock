@@ -136,7 +136,7 @@ namespace CodexAccountDock
             Bitmap backdrop;
             float unit=1;
             bool fitting,reloading;
-            string feedback="";
+            string feedback="",query="";
             AccountMeta editing;
             internal AccountMeta Chosen {get{return results.SelectedItem as AccountMeta;}}
             int S(float v){return (int)Math.Round(v*unit);}
@@ -166,7 +166,6 @@ namespace CodexAccountDock
                 close.Text="×";close.AccessibleName="关闭";close.CausesValidation=false;
                 Controls.AddRange(new Control[]{search,results,note,apply,locate,close,searchCue,noteCue,rail});
                 search.TabIndex=0;results.TabIndex=1;note.TabIndex=2;apply.TabIndex=3;locate.TabIndex=4;close.TabIndex=5;
-                string query="";
                 search.TextChanged+=delegate{
                     if(search.Text==query)return;
                     query=search.Text;Reload(null);
@@ -188,7 +187,7 @@ namespace CodexAccountDock
                 };
                 search.Enter+=delegate{
                     if(editing!=null && !CanLeave())BeginInvoke((Action)delegate{if(!IsDisposed)note.Focus();});
-                    else if(editing!=null)LoadNote();
+                    else if(editing!=null && note.Text.Trim()!=(editing.Note??""))LoadNote();
                 };
                 note.TextChanged+=delegate{feedback="";Invalidate();};
                 KeyDown+=delegate(object sender,KeyEventArgs e){
@@ -384,8 +383,22 @@ namespace CodexAccountDock
                 var a=editing;if(a==null)return false;
                 if(!store.Settings.Accounts.Contains(a) || store.IsPreview){feedback="当前账号不可编辑";Invalidate();return false;}
                 string old=a.Note;a.Note=note.Text.Trim();
-                try{store.Save();results.Invalidate();feedback="已保存";Invalidate();return true;}
+                try{store.Save();}
                 catch{a.Note=old;feedback="未能保存，请重试";Invalidate();return false;}
+                tip.SetToolTip(results,"");
+                if(!MatchesSearch(a,query)){
+                    // An edit can remove the only match. Preserve the selection (including
+                    // a newly clicked row) instead of jumping to the first result.
+                    var focus=Chosen??a;
+                    query="";
+                    search.Clear();
+                    Reload(focus);
+                    feedback="已保存 · 已清除筛选";
+                }else{
+                    results.Invalidate();
+                    feedback="已保存";
+                }
+                Invalidate();return true;
             }
             void LoadNote()
             {
