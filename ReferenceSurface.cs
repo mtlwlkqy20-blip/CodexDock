@@ -28,6 +28,7 @@ namespace CodexAccountDock
         private int pageIndex;
         private int quotaSort;
         private string locatedId="";
+        private readonly Timer locationHighlight=new Timer {Interval=3500};
         internal static List<AccountMeta> OrderAccounts(List<AccountMeta> list,int mode)
         {
             if(mode==0)return list;
@@ -45,7 +46,10 @@ namespace CodexAccountDock
             using(var dialog=new AccountFinder(store,VisibleOrder,initial)){
                 if(dialog.ShowDialog(owner)==DialogResult.OK && dialog.Chosen!=null){
                     int index=VisibleOrder.IndexOf(dialog.Chosen);
-                    if(index>=0){locatedId=dialog.Chosen.Id;pageIndex=index/2;}
+                    if(index>=0){
+                        locatedId=dialog.Chosen.Id;pageIndex=index/2;
+                        locationHighlight.Stop();locationHighlight.Start();
+                    }
                 }
                 RefreshView();
             }
@@ -56,23 +60,94 @@ namespace CodexAccountDock
         {
             readonly AccountStore store;
             readonly List<AccountMeta> list;
+            readonly Dictionary<AccountMeta,int> numbers=new Dictionary<AccountMeta,int>();
+            readonly string activeId;
+            readonly bool editOnOpen;
+            readonly ThemeLook look=ThemeVisual.Current;
+            readonly ClearSearchButton clear=new ClearSearchButton();
             readonly PairedTextBox search=new PairedTextBox(12,true),note=new PairedTextBox(12,true);
             readonly PairedCue searchCue=new PairedCue(),noteCue=new PairedCue();
+            sealed class ClearSearchButton : Button
+            {
+                internal ClearSearchButton()
+                {
+                    AccessibleName="清除搜索";Cursor=Cursors.Hand;
+                    SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+                }
+                protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);Invalidate();}
+                protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);Invalidate();}
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    var g=e.Graphics;g.Clear(BackColor);g.SmoothingMode=SmoothingMode.AntiAlias;
+                    bool hot=Focused||ClientRectangle.Contains(PointToClient(Cursor.Position));
+                    float d=Width*.66f,c=Width/2f,s=d*.18f;
+                    using(var b=new SolidBrush(Color.FromArgb(hot?95:42,Color.White)))g.FillEllipse(b,c-d/2,c-d/2,d,d);
+                    using(var p=new Pen(Color.White,Math.Max(1.4f,d*.08f))){
+                        p.StartCap=p.EndCap=LineCap.Round;
+                        g.DrawLine(p,c-s,c-s,c+s,c+s);g.DrawLine(p,c+s,c-s,c-s,c+s);
+                    }
+                }
+            }
             // Keep ListBox keyboard navigation and hit testing. The slim rail is
             // drawn separately so the native scrollbar never covers a row.
             sealed class AccountRows : ListBox
             {
-                int wheel;
+                int wheel,lastTop;
+                internal AccountRows()
+                {
+                    // Keep the native list for input and accessibility. Its WM_DRAWITEM
+                    // callbacks can target the screen directly, even on a buffered form.
+                    SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
+                        ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
+                }
+                protected override void OnDrawItem(DrawItemEventArgs e)
+                {
+                    // Selection and focus changes only schedule paint. Complete all
+                    // visible rows in the same buffer before presenting the frame.
+                    if(e.Index>=0)Invalidate(e.Bounds);
+                }
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    var g=e.Graphics;
+                    using(var brush=new SolidBrush(BackColor))g.FillRectangle(brush,e.ClipRectangle);
+                    if(Items.Count==0 || ItemHeight<=0)return;
+                    int first=TopIndex;
+                    for(int i=first;i<Items.Count && i<first+PageSize;i++){
+                        var box=new Rectangle(0,(i-first)*ItemHeight,ClientSize.Width,ItemHeight);
+                        if(!e.ClipRectangle.IntersectsWith(box))continue;
+                        var state=i==SelectedIndex?DrawItemState.Selected:DrawItemState.None;
+                        base.OnDrawItem(new DrawItemEventArgs(g,Font,box,i,state,ForeColor,BackColor));
+                    }
+                }
+                protected override void OnSelectedIndexChanged(EventArgs e)
+                {
+                    base.OnSelectedIndexChanged(e);
+                    if(IsHandleCreated && !IsDisposed){CheckTop();Invalidate();}
+                }
+                void CheckTop()
+                {
+                    int top=TopIndex;
+                    if(top==lastTop)return;
+                    lastTop=top;
+                    Invalidate();
+                    if(Scrolled!=null)Scrolled();
+                }
                 internal event Action Scrolled;
                 protected override CreateParams CreateParams {
                     get{var p=base.CreateParams;p.Style&=~0x00200000;return p;}
                 }
                 internal int PageSize {get{return Math.Max(1,ClientSize.Height/Math.Max(1,ItemHeight));}}
                 internal int LastTop {get{return Math.Max(0,Items.Count-PageSize);}}
+                internal void RevealSelection()
+                {
+                    if(SelectedIndex<0)return;
+                    if(SelectedIndex<TopIndex)ScrollTo(SelectedIndex);
+                    else if(SelectedIndex>=TopIndex+PageSize)ScrollTo(SelectedIndex-PageSize+1);
+                }
                 internal void ScrollTo(int index)
                 {
-                    TopIndex=Math.Max(0,Math.Min(LastTop,index));
-                    if(Scrolled!=null)Scrolled();
+                    int next=Math.Max(0,Math.Min(LastTop,index));
+                    if(next!=TopIndex)TopIndex=next;
                 }
                 protected override void WndProc(ref Message m)
                 {
@@ -83,7 +158,7 @@ namespace CodexAccountDock
                         m.Result=IntPtr.Zero;return;
                     }
                     base.WndProc(ref m);
-                    if((m.Msg==0x0100 || m.Msg==0x0201 || m.Msg==0x0115 || m.Msg==0x0197) && Scrolled!=null)Scrolled();
+                    if((m.Msg==0x0100 || m.Msg==0x0115 || m.Msg==0x0197 || m.Msg==0x0005) && IsHandleCreated)CheckTop();
                 }
             }
             sealed class ScrollRail : Control
@@ -131,19 +206,21 @@ namespace CodexAccountDock
             }
             readonly PlanGlassButton apply=new PlanGlassButton(),locate=new PlanGlassButton(),close=new PlanGlassButton();
             readonly ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=100,AutoPopDelay=15000};
-            readonly Color inputColor=ThemeVisual.Blend(ThemeVisual.Current.PanelBottom,Color.Black,.14f);
+            readonly Color inputColor=ThemeVisual.Blend(ThemeVisual.Current.PanelBottom,Color.Black,.23f);
             Rectangle searchBox,listBox,noteBox;
             Bitmap backdrop;
             float unit=1;
-            bool fitting,reloading;
-            string feedback="",query="";
+            bool fitting,reloading,returningToNote;
+            string feedback="",query="",lastNoteText="";
+            int hoverRow=-1;
             AccountMeta editing;
             internal AccountMeta Chosen {get{return results.SelectedItem as AccountMeta;}}
             int S(float v){return (int)Math.Round(v*unit);}
 
             internal AccountFinder(AccountStore data,List<AccountMeta> order,AccountMeta initial)
             {
-                store=data;list=order;
+                store=data;list=order;activeId=data.ActiveId();editOnOpen=initial!=null;
+                for(int i=0;i<order.Count;i++)numbers[order[i]]=i+1;
                 Text="搜索与备注";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
                 AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
                 DoubleBuffered=true;KeyPreview=true;BackColor=ThemeVisual.Current.PanelBottom;
@@ -151,34 +228,59 @@ namespace CodexAccountDock
                 PrepareEditor(note,noteCue,"填写备注，例如工作账号");
                 search.MaxLength=256;note.MaxLength=32;
                 results.IntegralHeight=false;results.DrawMode=DrawMode.OwnerDrawFixed;
-                results.BorderStyle=BorderStyle.None;results.BackColor=ThemeVisual.Current.PanelBottom;
+                results.BorderStyle=BorderStyle.None;results.BackColor=ThemeVisual.Blend(look.PanelBottom,Color.Black,.16f);
+                results.Cursor=Cursors.Hand;
                 results.AccessibleName="匹配的账号";results.DrawItem+=DrawResult;
                 rail=new ScrollRail(results);
-                results.Scrolled+=delegate{if(!string.IsNullOrEmpty(tip.GetToolTip(results)))tip.SetToolTip(results,"");};
+                results.Scrolled+=delegate{SetHover(-1);if(!string.IsNullOrEmpty(tip.GetToolTip(results)))tip.SetToolTip(results,"");};
                 results.MouseMove+=delegate(object sender,MouseEventArgs e){
                     int i=results.IndexFromPoint(e.Location);
+                    SetHover(i);
                     var a=i<0?null:results.Items[i] as AccountMeta;
                     string hint=a==null?"":a.Email+(string.IsNullOrWhiteSpace(a.Note)?"":"\r\n"+a.Note);
                     if(tip.GetToolTip(results)!=hint)tip.SetToolTip(results,hint);
                 };
-                results.MouseLeave+=delegate{tip.SetToolTip(results,"");};
-                apply.Text="保存备注";locate.Text="定位账号";locate.Emphasized=true;
+                results.MouseLeave+=delegate{SetHover(-1);tip.SetToolTip(results,"");};
+                apply.Text="保存备注";locate.Text="定位账号";
+                apply.LightPrimary=locate.LightPrimary=locate.Emphasized=true;
+                tip.SetToolTip(apply,"保存当前备注  Ctrl + S");
                 close.Text="×";close.AccessibleName="关闭";close.CausesValidation=false;
-                Controls.AddRange(new Control[]{search,results,note,apply,locate,close,searchCue,noteCue,rail});
+                clear.BackColor=inputColor;clear.Visible=false;clear.TabIndex=6;
+                tip.SetToolTip(clear,"清除搜索");tip.SetToolTip(locate,"在主界面找到此账号，保持当前登录状态");
+                Controls.AddRange(new Control[]{search,results,note,apply,locate,close,searchCue,noteCue,rail,clear});
                 search.TabIndex=0;results.TabIndex=1;note.TabIndex=2;apply.TabIndex=3;locate.TabIndex=4;close.TabIndex=5;
                 search.TextChanged+=delegate{
+                    clear.Visible=search.TextLength>0;
                     if(search.Text==query)return;
-                    query=search.Text;Reload(null);
+                    // A paste can arrive before the queued focus change after Cancel.
+                    // Do not rebuild the results and overwrite the user's draft.
+                    if(returningToNote){search.Text=query;return;}
+                    query=search.Text;Reload(Chosen);
+                };
+                clear.Click+=delegate{
+                    if(!CanLeave()){note.Focus();return;}
+                    search.Clear();search.Focus();
                 };
                 results.SelectedIndexChanged+=delegate{
                     rail.Invalidate();
                     if(reloading || Chosen==editing)return;
                     if(!CanLeave()){
-                        reloading=true;results.SelectedItem=editing;reloading=false;note.Focus();return;
+                        reloading=true;results.SelectedItem=editing;reloading=false;results.RevealSelection();note.Focus();return;
                     }
-                    LoadNote();
+                    if(Chosen!=editing)LoadNote();
                 };
-                results.DoubleClick+=delegate{if(Chosen!=null)locate.PerformClick();};
+                // The native list may deliver the second press without raising
+                // MouseDoubleClick. Only navigate when released over that same row.
+                AccountMeta pendingLocate=null;
+                results.MouseDown+=delegate(object sender,MouseEventArgs e){
+                    pendingLocate=e.Button==MouseButtons.Left && e.Clicks==2 &&
+                        results.IndexFromPoint(e.Location)==results.SelectedIndex ? Chosen : null;
+                };
+                results.MouseUp+=delegate(object sender,MouseEventArgs e){
+                    var target=pendingLocate;pendingLocate=null;
+                    if(target!=null && target==Chosen && e.Button==MouseButtons.Left &&
+                        results.IndexFromPoint(e.Location)==results.SelectedIndex)locate.PerformClick();
+                };
                 apply.Click+=delegate{SaveNote();};
                 locate.Click+=delegate{if(Chosen!=null && CanLeave())DialogResult=DialogResult.OK;};
                 close.Click+=delegate{Close();};
@@ -186,14 +288,29 @@ namespace CodexAccountDock
                     if(DialogResult!=DialogResult.OK && e.CloseReason==CloseReason.UserClosing && !CanLeave())e.Cancel=true;
                 };
                 search.Enter+=delegate{
-                    if(editing!=null && !CanLeave())BeginInvoke((Action)delegate{if(!IsDisposed)note.Focus();});
+                    if(returningToNote)return;
+                    if(editing!=null && !CanLeave()){
+                        returningToNote=true;
+                        BeginInvoke((Action)delegate{
+                            try{if(!IsDisposed)note.Focus();}
+                            finally{returningToNote=false;}
+                        });
+                    }
                     else if(editing!=null && note.Text.Trim()!=(editing.Note??""))LoadNote();
                 };
-                note.TextChanged+=delegate{feedback="";Invalidate();};
+                note.Enter+=delegate{results.RevealSelection();};
+                note.TextChanged+=delegate{
+                    // RichEdit also raises TextChanged when the paired fonts are applied.
+                    if(note.Text==lastNoteText)return;
+                    lastNoteText=note.Text;feedback="";UpdateActions();Invalidate();
+                };
                 KeyDown+=delegate(object sender,KeyEventArgs e){
-                    if(e.KeyCode==Keys.Escape)Close();
-                    else if(e.Control && e.KeyCode==Keys.F){search.Focus();search.SelectAll();}
-                    else if(e.KeyCode==Keys.Enter && note.Focused)apply.PerformClick();
+                    if(returningToNote){e.Handled=true;e.SuppressKeyPress=true;return;}
+                    if(search.IsComposing || note.IsComposing)return;
+                    if(e.KeyCode==Keys.Escape && search.Focused && search.TextLength>0)search.Clear();
+                    else if(e.KeyCode==Keys.Escape)Close();
+                    else if(e.Control && e.KeyCode==Keys.F){search.Focus();if(!returningToNote)search.SelectAll();}
+                    else if((e.KeyCode==Keys.Enter && note.Focused) || (e.Control && e.KeyCode==Keys.S))apply.PerformClick();
                     else if(e.KeyCode==Keys.Enter && (search.Focused || results.Focused))locate.PerformClick();
                     else if(search.Focused && results.Items.Count>0 && (e.KeyCode==Keys.Up || e.KeyCode==Keys.Down))
                         results.SelectedIndex=Math.Max(0,Math.Min(results.Items.Count-1,results.SelectedIndex+(e.KeyCode==Keys.Down?1:-1)));
@@ -201,6 +318,13 @@ namespace CodexAccountDock
                     e.Handled=true;e.SuppressKeyPress=true;
                 };
                 Reload(initial);
+            }
+            void SetHover(int row)
+            {
+                if(hoverRow==row)return;
+                int old=hoverRow;hoverRow=row;
+                if(old>=0 && old<results.Items.Count)results.Invalidate(results.GetItemRectangle(old));
+                if(row>=0 && row<results.Items.Count)results.Invalidate(results.GetItemRectangle(row));
             }
             void PrepareEditor(PairedTextBox editor,PairedCue cue,string label)
             {
@@ -222,7 +346,7 @@ namespace CodexAccountDock
             {
                 editor.SetPixelScale(Math.Max(1,unit*18/12));
                 int height=Math.Min(r.Height-S(4),editor.PreferredLineHeight);
-                editor.SetBounds(r.Left+S(inset),r.Top+(r.Height-height)/2+S(2),r.Width-S(inset+16),height);
+                editor.SetBounds(r.Left+S(inset),r.Top+(r.Height-height)/2+S(2),r.Width-S(inset+(editor==search?48:16)),height);
                 cue.PixelScale=unit;
                 cue.SetBounds(editor.Left+S(4),r.Y+S(4),editor.Width-S(4),r.Height-S(8));
                 UpdateCue(editor,cue);
@@ -233,7 +357,8 @@ namespace CodexAccountDock
                 Control host=Owner??(Control)this;
                 Rectangle area=Screen.FromControl(host).WorkingArea;
                 Fit(area,DpiSupport.DpiForWindow(host.Handle),Owner==null?area:Owner.Bounds);
-                search.Focus();
+                if(editOnOpen && editing!=null){ActiveControl=note;note.Select(note.TextLength,0);}
+                else ActiveControl=search;
             }
             internal void Fit(Rectangle area,int dpi,Rectangle anchor)
             {
@@ -242,7 +367,7 @@ namespace CodexAccountDock
                 try{
                     int margin=Math.Min(20,Math.Min(area.Width,area.Height)/35);
                     Rectangle space=Rectangle.Inflate(area,-margin,-margin);
-                    const int fixedPart=324,row=47;
+                    const int fixedPart=326,row=58;
                     unit=Math.Min(Math.Max(96,dpi)/96f,Math.Min(space.Width/404f,space.Height/(float)(fixedPart+row*2)));
                     unit=Math.Min(unit,3f);
                     // Prefer one more complete row when the font change is small.
@@ -261,10 +386,10 @@ namespace CodexAccountDock
                     listBox=new Rectangle(pad,S(130),inner,rows*rowHeight+S(16));
                     noteBox=new Rectangle(pad,height-S(130),inner,S(46));
                     PlaceInput(search,searchCue,searchBox,46);PlaceInput(note,noteCue,noteBox,16);
+                    clear.SetBounds(searchBox.Right-S(41),searchBox.Top+(searchBox.Height-S(32))/2,S(32),S(32));
                     results.ItemHeight=rowHeight;
                     FitResults();
-                    if(results.SelectedIndex>=0 && (results.SelectedIndex<results.TopIndex || results.SelectedIndex>=results.TopIndex+rows))
-                        results.TopIndex=Math.Max(0,results.SelectedIndex-rows+1);
+                    results.RevealSelection();
                     int half=(inner-S(14))/2;
                     apply.SetBounds(pad,height-S(68),half,S(48));
                     locate.SetBounds(width-pad-half,apply.Top,half,apply.Height);
@@ -303,26 +428,51 @@ namespace CodexAccountDock
                 if(e.Index<0 || e.Index>=results.Items.Count)return;
                 var account=(AccountMeta)results.Items[e.Index];
                 bool chosen=(e.State&DrawItemState.Selected)!=0;
-                var r=e.Bounds;var g=e.Graphics;var look=ThemeVisual.Current;
+                var r=e.Bounds;var g=e.Graphics;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 using(var b=new SolidBrush(results.BackColor))g.FillRectangle(b,r);
-                if(chosen){
-                    var box=Rectangle.Inflate(r,-S(2),-S(2));
-                    using(var shape=ReferenceGlass.Round(box,S(11)))
-                    using(var ink=new SolidBrush(ThemeVisual.Blend(look.PanelBottom,look.Accent,.27f)))
-                    using(var edge=new Pen(Color.FromArgb(175,look.Rim),Math.Max(1,unit))){
-                        g.FillPath(ink,shape);g.DrawPath(edge,shape);
+                if(chosen || e.Index==hoverRow){
+                    var box=Rectangle.Inflate(r,-S(2),-S(3));
+                    using(var shape=ReferenceGlass.Round(box,S(13)))
+                    using(var ink=new LinearGradientBrush(box,
+                        ThemeVisual.Blend(results.BackColor,look.Accent,chosen?.33f:.14f),
+                        ThemeVisual.Blend(results.BackColor,look.Accent2,chosen?.12f:.045f),12f))
+                    using(var edge=new Pen(Color.FromArgb(195,look.Rim),Math.Max(1,unit))){
+                        g.FillPath(ink,shape);
+                        if(chosen)g.DrawPath(edge,shape);
                     }
-                    using(var pen=new Pen(Color.White,Math.Max(1.6f,2*unit))){
-                        int cy=r.Y+r.Height/2;
-                        g.DrawLines(pen,new[]{new Point(S(13),cy),new Point(S(18),cy+S(5)),new Point(S(27),cy-S(6))});
-                    }
+                }else if(e.Index>results.TopIndex && e.Index!=results.SelectedIndex+1){
+                    using(var line=new Pen(Color.FromArgb(42,look.Rim),Math.Max(1,unit)))g.DrawLine(line,S(58),r.Top,r.Right-S(14),r.Top);
                 }
+                int cy=r.Y+r.Height/2;
+                var number=new Rectangle(S(13),cy-S(17),S(34),S(34));
+                using(var fill=new LinearGradientBrush(number,chosen?look.Accent:ThemeVisual.Blend(results.BackColor,look.Accent,.23f),
+                    chosen?ThemeVisual.Blend(look.Accent2,Color.White,.28f):look.PanelBottom,75f))
+                using(var rim=new Pen(Color.FromArgb(chosen?225:85,look.Rim),Math.Max(1,unit))){
+                    g.FillEllipse(fill,number);g.DrawEllipse(rim,number);
+                }
+                var dark=ThemeVisual.Blend(look.PanelBottom,Color.Black,.42f);
+                AppTypography.Draw(g,numbers[account].ToString("00"),(numbers[account]<100?17:14)*unit,FontStyle.Bold,
+                    number,chosen?dark:look.Rim,StringAlignment.Center,true);
+                string plan=string.IsNullOrWhiteSpace(account.Plan)?"未知":account.Plan.ToUpperInvariant();
+                int badgeWidth=S(Math.Min(105,Math.Max(64,plan.Length*10+16)));
+                var badge=new Rectangle(r.Right-badgeWidth-S(14),cy-S(13),badgeWidth,S(26));
+                using(var path=ReferenceGlass.Round(badge,S(9)))
+                using(var fill=new SolidBrush(Color.FromArgb(chosen?230:24,look.Rim)))g.FillPath(fill,path);
+                AppTypography.Draw(g,plan,15*unit,FontStyle.Bold,Rectangle.Inflate(badge,-S(4),0),chosen?dark:look.Rim,StringAlignment.Center,true);
+                bool current=!string.IsNullOrEmpty(activeId) && account.Id==activeId;
                 bool hasNote=!string.IsNullOrWhiteSpace(account.Note);
-                string suffix=hasNote?account.Note:(account.Plan??"").ToUpperInvariant();
-                int side=hasNote?r.Width/4:S(65);
-                DrawText(g,account.Email,18,new Rectangle(S(37),r.Top,r.Width-side-S(61),r.Height),Color.White,false);
-                DrawText(g,suffix,16,new Rectangle(r.Right-side-S(14),r.Top,side,r.Height),look.Rim,true);
+                int left=S(59),textWidth=badge.Left-left-S(10);
+                var title=new Rectangle(left,cy-S(current||hasNote?22:12),textWidth,S(24));
+                DrawAddress(g,account.Email,18,title,Color.White);
+                if(current || hasNote){
+                    string detail=current?(hasNote?"当前账号  ·  "+account.Note:"当前账号"):account.Note;
+                    DrawText(g,detail,15,new Rectangle(left,cy+S(2),textWidth,S(21)),ThemeVisual.Blend(look.Accent2,Color.White,.5f),false);
+                }
+            }
+            void DrawAddress(Graphics g,string address,int size,Rectangle box,Color ink)
+            {
+                AppTypography.Draw(g,address,size*unit,FontStyle.Bold,box,ink,StringAlignment.Near,true,AppTypography.ChineseFamily,true);
             }
             void DrawText(Graphics g,string text,float size,Rectangle box,Color ink,bool right)
             {
@@ -332,7 +482,8 @@ namespace CodexAccountDock
             {
                 using(var shape=ReferenceGlass.Round(rect,S(16)))
                 using(var fill=new SolidBrush(color))
-                using(var rim=new Pen(Color.FromArgb(focus?255:157,ThemeVisual.Current.Rim),Math.Max(1,(focus?1.8f:1f)*unit))){
+                using(var rim=new Pen(Color.FromArgb(focus?245:128,look.Rim),Math.Max(1,(focus?1.6f:1f)*unit))){
+                    if(focus)using(var glow=new Pen(Color.FromArgb(54,look.Accent),S(6)))g.DrawPath(glow,shape);
                     g.FillPath(fill,shape);g.DrawPath(rim,shape);
                 }
             }
@@ -344,8 +495,9 @@ namespace CodexAccountDock
                     using(var bg=Graphics.FromImage(backdrop)){
                         GlassBackdrop.DrawReferenceBackground(bg,ClientRectangle,false);
                         using(var wash=new LinearGradientBrush(ClientRectangle,
-                            Color.FromArgb(174,ThemeVisual.Current.PanelBottom),
-                            Color.FromArgb(202,ThemeVisual.Current.PanelBottom),90f))bg.FillRectangle(wash,ClientRectangle);
+                            Color.FromArgb(130,look.PanelTop),Color.FromArgb(225,look.PanelBottom),90f))bg.FillRectangle(wash,ClientRectangle);
+                        using(var shade=new LinearGradientBrush(ClientRectangle,
+                            Color.FromArgb(148,look.PanelBottom),Color.FromArgb(0,look.PanelBottom),8f))bg.FillRectangle(shade,ClientRectangle);
                         ReferenceGlass.DrawWindowRim(bg,ClientSize);
                     }
                 }
@@ -357,7 +509,10 @@ namespace CodexAccountDock
                 if(fitting || searchBox.IsEmpty)return;
                 var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
                 int pad=searchBox.X,inner=searchBox.Width;
-                DrawText(g,Text,26,new Rectangle(pad,S(10),inner-S(60),S(48)),Color.White,false);
+                DrawText(g,Text,26,new Rectangle(pad,S(10),S(148),S(48)),Color.White,false);
+                using(var p=new Pen(Color.FromArgb(110,look.Rim),Math.Max(unit,1)))g.DrawLine(p,pad+S(150),S(25),pad+S(150),S(44));
+                string total=string.IsNullOrWhiteSpace(query)?"共 "+list.Count+" 个账号":"匹配 "+results.Items.Count+" / "+list.Count;
+                DrawText(g,total,16,new Rectangle(pad+S(167),S(11),inner-S(213),S(48)),look.Rim,false);
                 Field(g,searchBox,inputColor,search.Focused);
                 Field(g,listBox,results.BackColor,results.Focused);
                 Field(g,noteBox,inputColor,note.Focused);
@@ -365,18 +520,87 @@ namespace CodexAccountDock
                     var x=searchBox.Left+S(16);var y=searchBox.Top+S(14);
                     g.DrawEllipse(pen,x,y,S(14),S(14));g.DrawLine(pen,x+S(12),y+S(12),x+S(19),y+S(19));
                 }
-                if(results.Items.Count==0)
-                    AppTypography.Draw(g,"没有匹配的账号",18*unit,FontStyle.Bold,listBox,Color.White,StringAlignment.Center,true);
+                if(results.Items.Count==0){
+                    int cy=listBox.Top+listBox.Height/2;
+                    AppTypography.Draw(g,list.Count==0?"还没有账号":"没有匹配的账号",20*unit,FontStyle.Bold,
+                        new Rectangle(pad,cy-S(30),inner,S(30)),Color.White,StringAlignment.Center,true);
+                    AppTypography.Draw(g,list.Count==0?"请先在主界面添加账号":"试试邮箱、备注或方案，按 Esc 清除搜索",16*unit,FontStyle.Bold,
+                        new Rectangle(pad,cy+S(3),inner,S(26)),ThemeVisual.Blend(look.Accent2,Color.White,.5f),StringAlignment.Center,true);
+                }
                 int top=noteBox.Top-S(40);
-                DrawText(g,"账号备注",19,new Rectangle(pad,top,S(110),S(32)),Color.White,false);
+                DrawText(g,"账号备注",19,new Rectangle(pad,top,S(88),S(32)),Color.White,false);
+                if(editing==null)return;
                 string right=feedback.Length>0?feedback:note.TextLength+" / 32";
-                DrawText(g,right,16,new Rectangle(pad+S(112),top,inner-S(112),S(32)),ThemeVisual.Current.Rim,true);
+                int room=S(feedback.Length>5?168:68);
+                string target=inner-room<S(248)?"账号 "+numbers[editing].ToString("00"):editing.Email;
+                DrawAddress(g,target,16,new Rectangle(pad+S(94),top,inner-S(100)-room,S(32)),look.Rim);
+                DrawText(g,right,16,new Rectangle(pad+inner-room,top,room,S(32)),look.Rim,true);
+            }
+            bool Dirty {get{return editing!=null && note.Text.Trim()!=(editing.Note??"");}}
+            void UpdateActions()
+            {
+                apply.Emphasized=Dirty;
+                locate.Emphasized=!apply.Emphasized;
+            }
+            sealed class NoteDecision : Form,IPlanBackdropFrame
+            {
+                readonly AccountFinder host;
+                readonly string address,preview;
+                readonly ToolTip hint=new ToolTip();
+                internal NoteDecision(AccountFinder finder)
+                {
+                    host=finder;
+                    address=host.numbers[host.editing].ToString("00")+"    "+host.editing.Email;
+                    preview=host.note.Text.Trim();
+                    Text=preview.Length==0?"清空这条备注？":"保存这条备注？";
+                    AccessibleDescription=address+" "+preview;
+                    FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;DoubleBuffered=true;
+                    AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterParent;
+                    int width=Math.Min(host.Width-host.S(24),host.S(458));
+                    ClientSize=new Size(width,host.S(218));BackColor=host.look.PanelBottom;
+                    using(var path=ReferenceGlass.Round(ClientRectangle,host.S(20)))Region=new Region(path);
+                    hint.SetToolTip(this,address+"\r\n"+preview);
+                    int gap=host.S(8),w=(width-2*host.S(16)-2*gap)/3;
+                    var choices=new[]{DialogResult.Cancel,DialogResult.No,DialogResult.Yes};
+                    var captions=new[]{"继续编辑","不保存",preview.Length==0?"清空备注":"保存备注"};
+                    for(int i=0;i<choices.Length;i++){
+                        var button=new PlanGlassButton{Text=captions[i],DialogResult=choices[i],
+                            ChineseFontFamily=AppTypography.ChineseFamily,Emphasized=i==2,LightPrimary=true,Radius=host.S(15)};
+                        var old=button.Font;
+                        button.Font=new Font(AppTypography.ChineseFamily,host.S(17),FontStyle.Bold,GraphicsUnit.Pixel);
+                        old.Dispose();
+                        button.SetBounds(host.S(16)+(w+gap)*i,host.S(153),w,host.S(48));
+                        Controls.Add(button);
+                        if(i==0)CancelButton=button;
+                        if(i==2 && preview.Length>0)AcceptButton=button;
+                    }
+                }
+                public void PaintBackdropFrame(Graphics g,Point origin)
+                {
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    using(var fill=new LinearGradientBrush(ClientRectangle,host.look.PanelTop,host.look.PanelBottom,75f))
+                        g.FillRectangle(fill,ClientRectangle);
+                    ReferenceGlass.DrawWindowRim(g,ClientSize);
+                }
+                protected override void OnPaintBackground(PaintEventArgs e){PaintBackdropFrame(e.Graphics,Point.Empty);}
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    var g=e.Graphics;int inset=host.S(24),width=Width-2*inset;
+                    host.DrawText(g,Text,23,new Rectangle(inset,host.S(14),width,host.S(36)),Color.White,false);
+                    host.DrawAddress(g,address,17,new Rectangle(inset,host.S(51),width,host.S(29)),host.look.Rim);
+                    var box=new Rectangle(inset,host.S(88),width,host.S(49));
+                    host.Field(g,box,host.inputColor,false);
+                    host.DrawText(g,preview.Length==0?"保存后将移除原备注":preview,17,Rectangle.Inflate(box,-host.S(12),0),Color.White,false);
+                }
+                protected override void Dispose(bool disposing){if(disposing)hint.Dispose();base.Dispose(disposing);}
             }
             bool CanLeave()
             {
-                if(editing==null || note.Text.Trim()==(editing.Note??""))return true;
-                var choice=MessageBox.Show(this,"是否保存当前账号的备注？","账号备注",MessageBoxButtons.YesNoCancel);
-                return choice==DialogResult.No || (choice==DialogResult.Yes && SaveNote());
+                if(!Dirty)return true;
+                using(var dialog=new NoteDecision(this)){
+                    var choice=dialog.ShowDialog(this);
+                    return choice==DialogResult.No || (choice==DialogResult.Yes && SaveNote());
+                }
             }
             bool SaveNote()
             {
@@ -385,6 +609,8 @@ namespace CodexAccountDock
                 string old=a.Note;a.Note=note.Text.Trim();
                 try{store.Save();}
                 catch{a.Note=old;feedback="未能保存，请重试";Invalidate();return false;}
+                UpdateActions();
+                results.RevealSelection();
                 tip.SetToolTip(results,"");
                 if(!MatchesSearch(a,query)){
                     // An edit can remove the only match. Preserve the selection (including
@@ -393,7 +619,7 @@ namespace CodexAccountDock
                     query="";
                     search.Clear();
                     Reload(focus);
-                    feedback="已保存 · 已清除筛选";
+                    feedback=focus==a?"已保存 · 已清除筛选":numbers[a].ToString("00")+" 已保存 · 清除筛选";
                 }else{
                     results.Invalidate();
                     feedback="已保存";
@@ -403,7 +629,8 @@ namespace CodexAccountDock
             void LoadNote()
             {
                 editing=Chosen;note.Text=editing==null?"":editing.Note??"";
-                note.ClearUndo();feedback="";
+                note.ClearUndo();feedback="";UpdateActions();
+                tip.SetToolTip(note,editing==null?"":editing.Email);
                 apply.Enabled=locate.Enabled=note.Enabled=editing!=null;
                 noteCue.Text=editing==null?"请先选择账号":"填写备注，例如工作账号";
                 UpdateCue(note,noteCue);Invalidate();
@@ -412,13 +639,13 @@ namespace CodexAccountDock
             {
                 reloading=true;results.BeginUpdate();
                 try{
-                    tip.SetToolTip(results,"");results.Items.Clear();
+                    hoverRow=-1;tip.SetToolTip(results,"");results.Items.Clear();
                     foreach(var item in list.Where(a=>MatchesSearch(a,search.Text)))results.Items.Add(item);
                     results.Visible=results.Items.Count!=0;
                     FitResults();
                     if(results.Items.Count!=0)results.SelectedIndex=focus!=null && results.Items.Contains(focus)?results.Items.IndexOf(focus):0;
                 }finally{results.EndUpdate();reloading=false;}
-                LoadNote();
+                results.RevealSelection();LoadNote();
             }
             protected override void Dispose(bool disposing)
             {
@@ -522,13 +749,14 @@ namespace CodexAccountDock
             }
             ClampPage();
             resetClock.Tick+=delegate {if(Visible)Invalidate();};
+            locationHighlight.Tick+=delegate{locationHighlight.Stop();locatedId="";if(Visible)Invalidate();};
             resetClock.Start();
         }
         private static int PageCountFor(int accountCount){return Math.Max(1,(Math.Max(0,accountCount)+1)/2);}
         private static int ClampPageFor(int page,int accountCount){return Math.Max(0,Math.Min(page,PageCountFor(accountCount)-1));}
         private int PageCount {get{return PageCountFor(store.Settings.Accounts.Count);}}
         private void ClampPage(){pageIndex=ClampPageFor(pageIndex,store.Settings.Accounts.Count);}
-        private void ChangePage(int next){int clamped=ClampPageFor(next,store.Settings.Accounts.Count);if(clamped==pageIndex)return;pageIndex=clamped;RefreshView();}
+        private void ChangePage(int next){int clamped=ClampPageFor(next,store.Settings.Accounts.Count);if(clamped==pageIndex)return;pageIndex=clamped;locatedId="";RefreshView();}
         public void RefreshView(){ClampPage();FitContent();Invalidate();}
         private float CanvasScaleX {get{return Math.Max(.01f,Width/1024f);}}
         private float CanvasScaleY {get{return CanvasScaleX;}}
@@ -748,7 +976,16 @@ namespace CodexAccountDock
                 if(store.Settings.Accounts.Count>0){
                     float rowTop=SingleAccount?299:304;
                     float top=rowTop+(CardsStart-rowTop-31)/2;
-                    MButton(g,new RectangleF(186,top,145,31),"搜索与备注","find-account");
+                    var find=new RectangleF(181,top,150,31);
+                    MGlass(g,find,true);
+                    using(var p=new Pen(white,2f)){
+                        p.StartCap=p.EndCap=LineCap.Round;
+                        g.DrawEllipse(p,find.Left+15,top+7,12,12);
+                        g.DrawLine(p,find.Left+25,top+17,find.Left+31,top+23);
+                    }
+                    MText(g,"搜索与备注",19,new RectangleF(find.X+38,top,103,31),white,true,StringAlignment.Center);
+                    HitBox(find,"find-account",null);
+                    resetTips.Add(Tuple.Create(new RectangleF(find.X*ReferenceFactor,top*ReferenceFactor,find.Width*ReferenceFactor,31*ReferenceFactor),"搜索邮箱、备注或方案  Ctrl + F"));
                     if(!SingleAccount)MButton(g,new RectangleF(344,top,164,31),quotaSort==0?"手动排序 ›":quotaSort==1?"额度优先 ›":"周额度优先 ›","quota-sort");
                 }
                 if(!SingleAccount)MeasuredMode(g,526,304+(CardsStart-304-31)/2);
@@ -768,11 +1005,13 @@ namespace CodexAccountDock
             float h=MeasuredCardHeight(a);float x=SingleAccount?20:38,w=SingleAccount?679:650;var card=new RectangleF(x,y,w,h);MGlass(g,card);HitBox(card,"select",a);
             if(active)using(var path=Round(card,19))using(var p=new Pen(Color.FromArgb(245,ThemeVisual.Current.Rim),1.7f))g.DrawPath(p,path);
             float left=x+22;
-            using(var b=new LinearGradientBrush(new RectangleF(left,y+10,47,47),ThemeVisual.Blend(ThemeVisual.Current.ButtonTop,ThemeVisual.Current.Accent,.16f),ThemeVisual.Current.ButtonBottom,90f))g.FillEllipse(b,left,y+10,47,47);
-            MText(g,(index+1).ToString("00"),26,new RectangleF(left,y+10,47,47),white,true,StringAlignment.Center);
+            bool located=locatedId!="" && a.Id==locatedId;
+            var look=ThemeVisual.Current;
+            using(var b=new LinearGradientBrush(new RectangleF(left,y+10,47,47),located?look.Accent:ThemeVisual.Blend(look.ButtonTop,look.Accent,.16f),located?look.Accent2:look.ButtonBottom,90f))g.FillEllipse(b,left,y+10,47,47);
+            MText(g,(index+1).ToString("00"),26,new RectangleF(left,y+10,47,47),located?ThemeVisual.Blend(look.PanelBottom,Color.Black,.5f):white,true,StringAlignment.Center);
             float noteWidth=string.IsNullOrWhiteSpace(a.Note)?0:156;
-            if(a.Id==locatedId && !active)using(var path=Round(card,19))using(var p=new Pen(ThemeVisual.Current.Accent,2))g.DrawPath(p,path);
-            MText(g,a.Email,27,new RectangleF(x+92,y+10,w-156-noteWidth,36),white);
+            if(located)using(var path=Round(card,19))using(var p=new Pen(look.Accent2,2.5f))g.DrawPath(p,path);
+            AppTypography.Draw(g,a.Email,27,FontStyle.Bold,new RectangleF(x+92,y+10,w-156-noteWidth,36),white,StringAlignment.Near,true,"华文楷体",true);
             if(noteWidth>0)MText(g,a.Note,18,new RectangleF(x+w-64-noteWidth,y+10,noteWidth,36),white,true,StringAlignment.Far);
             resetTips.Add(Tuple.Create(new RectangleF((x+92)*ReferenceFactor,(y+10)*ReferenceFactor,(w-156)*ReferenceFactor,36*ReferenceFactor),a.Email+(noteWidth>0?" · "+a.Note:"")));
             string plan=string.IsNullOrEmpty(a.Plan)?"未知":a.Plan.ToUpperInvariant();bool crown=plan=="PLUS"||plan=="PRO";
@@ -1263,7 +1502,7 @@ namespace CodexAccountDock
                 finally{store.Settings.Accounts=originalAccounts;pageIndex=originalPage;Size=originalSize;PaintCanvas(g);}
             }
         }
-        protected override void Dispose(bool disposing){if(disposing){resetClock.Dispose();resetTip.Dispose();if(background!=null)background.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){locationHighlight.Dispose();resetClock.Dispose();resetTip.Dispose();if(background!=null)background.Dispose();}base.Dispose(disposing);}
     }
     internal static class LocalTokenTotals
     {

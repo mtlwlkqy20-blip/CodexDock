@@ -12,7 +12,7 @@ namespace CodexAccountDock
     {
         internal const string ChineseFamily="楷体", LatinFamily="Times New Roman";
         internal static bool IsChinese(char value){return value>=0x2e80;}
-        internal static void Draw(Graphics g,string value,float size,FontStyle style,RectangleF box,Color color,StringAlignment alignment,bool ellipsis,string chineseFamily=ChineseFamily)
+        internal static void Draw(Graphics g,string value,float size,FontStyle style,RectangleF box,Color color,StringAlignment alignment,bool ellipsis,string chineseFamily=ChineseFamily,bool keepDomain=false)
         {
             style=FontStyle.Bold;
             if(box.Width<=0 || box.Height<=0)return;
@@ -24,7 +24,27 @@ namespace CodexAccountDock
                 format.FormatFlags|=StringFormatFlags.NoWrap|StringFormatFlags.MeasureTrailingSpaces;
                 Func<string,float> width=candidate=>Measure(g,candidate,cn,latin,format);
                 string text=(value??"").Replace('\r',' ').Replace('\n',' ');
-                if(ellipsis && width(text)>box.Width){while(text.Length>0 && width(text+"…")>box.Width)text=text.Substring(0,text.Length-1);text+="…";}
+                if(ellipsis && width(text)>box.Width){
+                    int at=keepDomain?text.LastIndexOf('@'):-1;
+                    string tail="";
+                    if(at>3){
+                        int[] local=System.Globalization.StringInfo.ParseCombiningCharacters(text.Substring(0,at));
+                        if(local.Length>3){
+                            string head=text.Substring(0,local[3]);
+                            if(width(head+"…"+text.Substring(at))<=box.Width)tail=text.Substring(at);
+                            if(local.Length>8 && width(head+"…"+text.Substring(local[local.Length-3]))<=box.Width)
+                                tail=text.Substring(local[local.Length-3]);
+                        }
+                    }
+                    // Trim at text element boundaries, including for pasted emoji and accents.
+                    int[] starts=System.Globalization.StringInfo.ParseCombiningCharacters(text.Substring(0,text.Length-tail.Length));
+                    int low=0,high=starts.Length;
+                    while(low+1<high){
+                        int mid=(low+high)/2;
+                        if(width(text.Substring(0,starts[mid])+"…"+tail)<=box.Width)low=mid;else high=mid;
+                    }
+                    text=text.Substring(0,starts[low]).TrimEnd('.')+"…"+tail;
+                }
                 float ca=Ascent(cn),la=Ascent(latin),ascent=Math.Max(ca,la),descent=Math.Max(Descent(cn),Descent(latin));
                 float x=alignment==StringAlignment.Far?box.Right-width(text):alignment==StringAlignment.Center?box.X+(box.Width-width(text))/2:box.X;
                 float baseline=box.Y+(box.Height-ascent-descent)/2+ascent;
@@ -106,6 +126,7 @@ namespace CodexAccountDock
         internal void SetPixelScale(float scale){scale=Math.Max(1,scale);if(Math.Abs(scale-displayPixelScale)<.01f)return;displayPixelScale=scale;chinese.Dispose();latin.Dispose();chinese=new Font(AppTypography.ChineseFamily,basePixelSize*scale,basePixelStyle,GraphicsUnit.Pixel);latin=new Font(AppTypography.LatinFamily,basePixelSize*scale,basePixelStyle,GraphicsUnit.Pixel);Font=latin;QueueFormat();}
         private readonly List<EditState> undoStates=new List<EditState>(),redoStates=new List<EditState>();
         private bool formatting,imeComposing,formatQueued,formatAfterComposition,restoring;
+        internal bool IsComposing {get{return imeComposing;}}
         private int formatGeneration,formatPassCount;
         private string lastText=string.Empty;
         private int lastSelectionStart,lastSelectionLength;

@@ -76,12 +76,14 @@ namespace CodexAccountDock
                         await test.RefreshNow();
                         if(test.ItemCount!=150 || test.RefreshCount!=1)throw new Exception("Fake refresh count");
                         test.Canvas.SetDiagnosticState("模型","模型",true);
+                        test.Canvas.CheckBottomCollapse();
+                        test.Canvas.SetDiagnosticState("模型","模型",true);
                         int before=heartbeats;
                         for(int i=0;i<18;i++){test.Canvas.DiagnosticScroll(i%2==0?90:-70);Application.DoEvents();await Task.Delay(15);}
                         if(heartbeats-before<5)throw new Exception("UI heartbeat starved");
                         test.Canvas.SetDiagnosticState("模型","模型",true);
                         SaveShot(test,"daily-offline.png");SaveShot(test,"daily-cards.png");
-                        Console.WriteLine("DAILY_OFFLINE_OK items=150 search tab expand virtual_canvas host_heartbeats="+(heartbeats-before)+" manual_only no_favorites no_cache no_network");code=0;
+                        Console.WriteLine("DAILY_OFFLINE_OK items=150 collapse_first_frame boundary_no_repaint search tab expand virtual_canvas host_heartbeats="+(heartbeats-before)+" manual_only no_favorites no_cache no_network");code=0;
                     }
                     catch(Exception ex){Console.WriteLine("DAILY_OFFLINE_FAILED "+ex.GetType().Name+": "+ex.Message);}
                     finally{pulse.Stop();stop.Stop();test.Close();}
@@ -422,7 +424,7 @@ namespace CodexAccountDock
             }
 
             protected override void OnResize(EventArgs e){base.OnResize(e);LayoutSearch();ClampScroll();Invalidate();}
-            private void LayoutSearch(){if(search==null)return;bool narrow=LayoutWidth<480;int y=narrow?91:106;search.SetPixelScale(ContentScale);searchCue.PixelScale=ContentScale;int height=(int)(search.PreferredLineHeight/ContentScale);search.SetBounds((int)(73*ContentScale),(int)((y+(46-height)/2)*ContentScale),(int)(Math.Max(80,LayoutWidth-103)*ContentScale),(int)(height*ContentScale));searchCue.SetBounds((int)(73*ContentScale),(int)((y+3)*ContentScale),search.Width,(int)(44*ContentScale));UpdateCue();}
+            private void LayoutSearch(){if(search==null)return;bool narrow=LayoutWidth<480;int y=narrow?91:106;string cue=LayoutWidth<380?"搜索 AI 资讯…":"搜索 AI 资讯、关键词或话题…";if(searchCue.Text!=cue)searchCue.Text=cue;search.SetPixelScale(ContentScale);searchCue.PixelScale=ContentScale;int height=(int)(search.PreferredLineHeight/ContentScale);search.SetBounds((int)(73*ContentScale),(int)((y+(46-height)/2)*ContentScale),(int)(Math.Max(80,LayoutWidth-103)*ContentScale),(int)(height*ContentScale));searchCue.SetBounds((int)(73*ContentScale),(int)((y+3)*ContentScale),search.Width,(int)(44*ContentScale));UpdateCue();}
             protected override void OnPaintBackground(PaintEventArgs e){GlassBackdrop.Draw(e.Graphics,this);}
 
             protected override void OnPaint(PaintEventArgs e)
@@ -472,21 +474,24 @@ namespace CodexAccountDock
                 if(view.Count==0)
                 {
                     string main=items.Count==0?"还没有日报内容":"没有符合条件的内容";
-                    string note=items.Count==0?"点击“手动刷新”后，才会读取网页 AI 日报。":"请更换关键词或分类。";
+                    string note=items.Count==0?(LayoutWidth<480?"点“手动刷新”读取 AI 日报":"点击“手动刷新”后，才会读取网页 AI 日报。"):"请更换关键词或分类。";
                     DrawLabel(g,main,26,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2-70,viewport.Width-40,45),true,Color.White,true);
                     DrawLabel(g,note,17,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2-22,viewport.Width-40,65),false,Color.White,true);
                     DrawLabel(g,"不会自动联网 · 不写本地新闻库",14,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2+42,viewport.Width-40,34),false,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true);
                     totalContentHeight=0;scrollY=0;g.Restore(saved);return;
                 }
-                if(restoredScroll>=0){totalContentHeight=view.Sum(item=>item.Id==expandedId?330:122)-10;scrollY=restoredScroll;restoredScroll=-1;ClampScroll();}
-                int y=viewport.Y-scrollY,cardGap=10;
+                const int collapsed=112,expandedHeight=320,cardGap=10;
+                totalContentHeight=view.Sum(item=>item.Id==expandedId?expandedHeight:collapsed)+(view.Count-1)*cardGap;
+                if(restoredScroll>=0){scrollY=restoredScroll;restoredScroll=-1;}
+                ClampScroll();
+                int y=viewport.Y-scrollY;
                 foreach(NewsItem item in view)
                 {
-                    bool expanded=item.Id==expandedId;int height=expanded?320:112;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);
+                    bool expanded=item.Id==expandedId;int height=expanded?expandedHeight:collapsed;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);
                     if(card.Bottom>=viewport.Top && card.Top<=viewport.Bottom)DrawCard(g,card,item,expanded,theme);
                     y+=height+cardGap;
                 }
-                totalContentHeight=y-(viewport.Y-scrollY)-cardGap;g.Restore(saved);ClampScroll();DrawScrollBar(g,theme);
+                g.Restore(saved);DrawScrollBar(g,theme);
             }
 
             private void DrawCard(Graphics g,Rectangle card,NewsItem item,bool expanded,ThemeLook theme)
@@ -521,7 +526,7 @@ namespace CodexAccountDock
             private void DrawStatus(Graphics g,ThemeLook theme)
             {
                 Rectangle bar=new Rectangle(12,LayoutHeight-48,Math.Max(1,LayoutWidth-24),36);Glass(g,bar,16,Color.FromArgb(190,theme.PanelBottom),theme.Rim);
-                DrawLabel(g,statusText,16,new Rectangle(bar.X+13,bar.Y,Math.Max(1,bar.Width-26),bar.Height),true,Color.White,false);
+                DrawLabel(g,LayoutWidth<380?statusText.Replace(" · 仅手动刷新",""):statusText,LayoutWidth<380?14:16,new Rectangle(bar.X+13,bar.Y,Math.Max(1,bar.Width-26),bar.Height),true,Color.White,false);
             }
 
             private void DrawScrollBar(Graphics g,ThemeLook theme)
@@ -544,8 +549,31 @@ namespace CodexAccountDock
             }
 
             private void ClampScroll(){int max=Math.Max(0,totalContentHeight-Math.Max(1,viewport.Height));scrollY=Math.Max(0,Math.Min(scrollY,max));}
-            private void SetScroll(int value){scrollY=value;ClampScroll();Invalidate();}
-            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);SetScroll(scrollY-(e.Delta>0?95:-95));}
+            private void SetScroll(int value)
+            {
+                int previous=scrollY;
+                scrollY=value;ClampScroll();
+                if(previous!=scrollY)Invalidate();
+            }
+            internal void CheckBottomCollapse()
+            {
+                string original=expandedId,last=Filtered().Last().Id;
+                expandedId=last;Refresh();SetScroll(int.MaxValue);Update();
+                expandedId=null;Refresh();
+                int top=viewport.Bottom-112;
+                if(!hits.Any(h=>h.Kind=="toggle" && h.Id==last && h.Box.Y==top+13))
+                    throw new Exception("Last card hit misplaced after collapse");
+                int invalidations=0;
+                InvalidateEventHandler count=delegate{invalidations++;};
+                Invalidated+=count;
+                try
+                {
+                    OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,0,0,-120));
+                    if(invalidations!=0)throw new Exception("Redundant repaint at scroll limit");
+                }
+                finally{Invalidated-=count;expandedId=original;SetScroll(0);Refresh();}
+            }
+            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scrollY-(e.Delta>0?95:-95));}
 
             protected override void OnMouseDown(MouseEventArgs e)
             {
@@ -555,7 +583,7 @@ namespace CodexAccountDock
                     Hit hit=hits[i];
                     if(hit.Kind=="refresh")RefreshClicked();else if(hit.Kind=="hide")owner.Hide();else if(hit.Kind=="close")owner.Close();
                     else if(hit.Kind=="tab"){category=hit.Value;scrollY=0;expandedId=null;Invalidate();}
-                    else if(hit.Kind=="toggle"){expandedId=expandedId==hit.Id?null:hit.Id;ClampScroll();Invalidate();}
+                    else if(hit.Kind=="toggle"){expandedId=expandedId==hit.Id?null:hit.Id;Invalidate();}
                     else if(hit.Kind=="open")
                     {
                         NewsItem item=items.FirstOrDefault(delegate(NewsItem n){return n.Id==hit.Id;});if(item!=null)OpenExternal(item.OriginalUrl);

@@ -111,6 +111,7 @@ namespace CodexAccountDock
         private bool active;
         private bool emphasized;
         internal bool UsePanelBackground {get;set;}
+        internal bool LightPrimary {get;set;}
         internal string ChineseFontFamily {get;set;}
         private int radius = 16;
         private bool hover;
@@ -180,6 +181,11 @@ namespace CodexAccountDock
                 ? ThemeVisual.Blend(look.ButtonBottom, look.Accent, Emphasized ? .54f : .30f)
                 : look.ButtonBottom;
 
+            bool light=Enabled && LightPrimary && Emphasized;
+            if(light){
+                top=ThemeVisual.Blend(look.Accent,Color.White,.55f);
+                bottom=ThemeVisual.Blend(look.Accent2,look.Accent,.55f);
+            }
             if (hover)
             {
                 top = ThemeVisual.Blend(top, Color.White, .13f);
@@ -199,7 +205,7 @@ namespace CodexAccountDock
 
             using (GraphicsPath path = GraphicsExtensions.CreateRoundedPath(box, curve))
             using (LinearGradientBrush fill = new LinearGradientBrush(
-                box, Color.FromArgb(hover ? 214 : 194, top), Color.FromArgb(pressed ? 215 : 190, bottom), 90f))
+                box, Color.FromArgb(light?250:hover ? 214 : 194, top), Color.FromArgb(light?245:pressed ? 215 : 190, bottom), 90f))
             using (Pen rim = new Pen(Color.FromArgb(235, highlighted ? look.Accent : look.Rim), 1.2f))
             {
                 g.FillPath(fill, path);
@@ -207,6 +213,7 @@ namespace CodexAccountDock
             }
 
             Color textColor = Enabled ? Color.White : Color.FromArgb(150, 225, 230, 232);
+            if(light)textColor=ThemeVisual.Blend(look.PanelBottom,Color.Black,.52f);
             int inset=Width<65?3:8;
             Rectangle textBox = new Rectangle(box.X + inset, box.Y, Math.Max(1, box.Width - inset*2), box.Height);
             if(string.IsNullOrEmpty(ChineseFontFamily))PlanVisualPainting.DrawText(g,Text,Font,textBox,textColor,StringAlignment.Center,false);

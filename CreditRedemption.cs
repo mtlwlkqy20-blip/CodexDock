@@ -382,7 +382,11 @@ namespace CodexAccountDock
             refresh.Click+=async delegate{if(!working && Approved==null && context!=null && !demo)await context.CheckCredit(this,a,false,true);};
             clock.Tick+=delegate{
                 if(working || history || IsDisposed)return;
-                if(Approved!=null && Approved.Pick(SelectedCard)==null){Home("所选卡已到期，请重新核对。");return;}
+                if(Approved!=null){
+                    if(Approved.Pick(SelectedCard)==null)Home("所选卡已到期，请重新核对。");
+                    return;
+                }
+                if(visibleExpiry==ExpiryKey())return;
                 dirty=true;Invalidate();
             };
             Shown+=delegate{clock.Start();};
@@ -447,7 +451,12 @@ namespace CodexAccountDock
                     StringAlignment.Center,true,"华文楷体");
             }
         }
-        void Turn(int n){if(Approved!=null||working)return;offset=Math.Max(0,Math.Min(Pages-1,offset+n));Render();}
+        void Turn(int n){
+            if(Approved!=null||working)return;
+            int page=Math.Max(0,Math.Min(Pages-1,offset+n));
+            if(offset==page)return;
+            offset=page;Render();
+        }
         internal void SetWorking(string message){delay.Stop();working=true;status=message;Render();}
         internal void EndWorking(){working=false;Render();if(Approved!=null)back.Focus();}
         internal void Home(string message)
@@ -487,6 +496,11 @@ namespace CodexAccountDock
         // Share the exact underlying pixels with child buttons, including hover and focus repaints.
         Bitmap frame;
         bool dirty=true;
+        string visibleExpiry;
+        string ExpiryKey()
+        {
+            return string.Join("|",Cards.Skip(offset*2).Take(2).Select(c=>c.Summary()+":"+c.Stage(DateTimeOffset.UtcNow)));
+        }
         void DrawFrame(Graphics graphics,int left,int top)
         {
             if(frame==null || frame.Size!=ClientSize){
@@ -495,6 +509,7 @@ namespace CodexAccountDock
                 dirty=true;
             }
             if(dirty){
+                if(!history && Approved==null)visibleExpiry=ExpiryKey();
                 using(var g=Graphics.FromImage(frame))PaintFrame(g);
                 dirty=false;
             }
@@ -514,7 +529,7 @@ namespace CodexAccountDock
             var a=Approved??CreditSnapshot.Local(account);
             Line(g,history?"使用记录":Approved!=null?"确认使用重置卡":"重置卡",27,15,410,50,28,white);
             string workspace=account.AccountId??"";
-            Line(g,account.Email,32,82,workspace.Length==0?452:310,33,21,white);
+            AppTypography.Draw(g,account.Email,21,FontStyle.Bold,new RectangleF(32,82,workspace.Length==0?452:310,33),white,StringAlignment.Near,true,"华文楷体",true);
             if(workspace.Length>0)Line(g,"工作区 · "+workspace.Substring(Math.Max(0,workspace.Length-6)),343,82,141,33,16,white,StringAlignment.Far);
             Line(g,"可用 "+(a.Count<0?"待核对":a.Count+" 次"),32,115,122,28,18,white);
             Line(g,"5 小时 "+CreditSnapshot.Pct(a.Short),161,115,167,28,18,white,StringAlignment.Center);

@@ -313,16 +313,22 @@ namespace CodexAccountDock
             if(hit!=null){await owner.Act(hit.Command);return;}
             if(p.Y<210 && FindForm()!=null)Native.BeginWindowDrag(FindForm().Handle);
         }
+        private void ScrollLines(int delta)
+        {
+            int next=Math.Max(0,Math.Min(maxScroll,scroll+delta));
+            if(next==scroll)return;
+            scroll=next;Invalidate();
+        }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);PointF p=new PointF(e.X/ScaleX,e.Y/ScaleY);
-            if(!textViewport.Contains(p)||maxScroll==0)return;scroll=Math.Max(0,Math.Min(maxScroll,scroll+(e.Delta>0?-3:3)));Invalidate();
+            if(textViewport.Contains(p)&&e.Delta!=0)ScrollLines(e.Delta>0?-3:3);
         }
         protected override bool IsInputKey(Keys keyData) { return keyData==Keys.Left || keyData==Keys.Right || keyData==Keys.PageDown || keyData==Keys.PageUp || base.IsInputKey(keyData); }
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);if(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right){owner.SelectedTab=(owner.SelectedTab+(e.KeyCode==Keys.Left?2:1))%3;e.Handled=true;}
-            if(e.KeyCode==Keys.PageDown||e.KeyCode==Keys.PageUp){scroll=Math.Max(0,Math.Min(maxScroll,scroll+(e.KeyCode==Keys.PageUp?-5:5)));Invalidate();e.Handled=true;}
+            if(e.KeyCode==Keys.PageDown||e.KeyCode==Keys.PageUp){ScrollLines(e.KeyCode==Keys.PageUp?-5:5);e.Handled=true;}
         }
         protected override void Dispose(bool disposing)
         {

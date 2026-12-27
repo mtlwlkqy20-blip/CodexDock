@@ -39,7 +39,7 @@ namespace CodexAccountDock
             }
         }
         // Same-tag revisions are opt-in. A release without the marker is the original build.
-        internal const int CurrentRevision=3;
+        internal const int CurrentRevision=5;
         const string RevisionMarker=@"(?m)^\s*<!--\s*CodexDock revision:\s*(\d{1,8})\s*-->\s*$";
         internal static int ReadRevision(string notes)
         {
@@ -408,7 +408,7 @@ namespace CodexAccountDock
                 int index=0;
                 foreach(string title in new[]{"启动与常规","外观与背景","更新与维护"}) {
                     navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
-                    int pageIndex=index;var tab=new PlanGlassButton {ChineseFontFamily="华文楷体",Text=title,Radius=18,Font=SettingsFont(13),Dock=DockStyle.Fill,Margin=new Padding(5,5,5,5)};
+                    int pageIndex=index;var tab=new PlanGlassButton {ChineseFontFamily="华文楷体",Text=title,Radius=18,LightPrimary=true,Font=SettingsFont(13),Dock=DockStyle.Fill,Margin=new Padding(5,5,5,5)};
                     tab.Click+=delegate {SelectPage(pageIndex);};tabs.Add(tab);navigation.Controls.Add(tab,index++,0);
                 }
                 layout.Controls.Add(navigation,0,1);layout.Controls.Add(content,0,2);
@@ -516,10 +516,17 @@ namespace CodexAccountDock
             }
             internal void SelectPage(int index)
             {
-                for(int i=0;i<pages.Count;i++){pages[i].Visible=i==index;tabs[i].Active=i==index;tabs[i].Invalidate();}
-                pages[index].BringToFront();
-                FitPages();
-                content.AutoScrollPosition=Point.Empty;
+                if(tabs[index].Active)return;
+                content.SuspendLayout();
+                try {
+                    for(int i=0;i<pages.Count;i++){
+                        pages[i].Visible=i==index;
+                        tabs[i].Active=tabs[i].Emphasized=i==index;
+                    }
+                    pages[index].BringToFront();
+                    FitPages();
+                    content.AutoScrollPosition=Point.Empty;
+                } finally {content.ResumeLayout(true);}
                 content.Invalidate(true);
             }
             private void FitPages()

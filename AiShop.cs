@@ -90,6 +90,7 @@ namespace CodexAccountDock
                     {
                         test.Size=new Size(width,width==320?620:(width==384?700:860));test.Update();Application.DoEvents();
                         Assert(test.Canvas.AllHitsInside(),"hit bounds "+width);Assert(test.Canvas.HasHit("store"),"store button "+width);Assert(test.Canvas.ItemCount==8,"items "+width);
+                        test.Canvas.CheckBottomCollapse();
                         SaveShot(test,"ai-shop-width-"+width.ToString(CultureInfo.InvariantCulture)+".png");
                     }
                     test.Size=new Size(1080,1290);test.Update();Application.DoEvents();Assert(test.Canvas.AllHitsInside(),"150 percent hits");SaveShot(test,"ai-shop-dpi-150.png");
@@ -116,7 +117,7 @@ namespace CodexAccountDock
                     pending=requestTest.RefreshNow();requestTest.Hide();Pump(pending,1500);
                     Assert(requestTest.Canvas.ItemCount==3,"hide cancels and preserves products");requestTest.Close();
                 }
-                Console.WriteLine("AI_SHOP_UI_OK widths=320,384,500,600,720 themes=6 native_cards failure_preserves cancel_preserves hide_cancels manual_only no_network no_webview no_purchase");return 0;
+                Console.WriteLine("AI_SHOP_UI_OK collapse_first_frame boundary_no_repaint widths=320,384,500,600,720 themes=6 native_cards failure_preserves cancel_preserves hide_cancels manual_only no_network no_webview no_purchase");return 0;
             }
             catch(Exception ex){Console.WriteLine("AI_SHOP_UI_FAILED "+ex);return 1;}
             finally{ThemeSelection.Select(old,false);}
@@ -357,15 +358,18 @@ namespace CodexAccountDock
                     x-=storeWidth+7;Button(g,new Rectangle(x,y,storeWidth,36),"打开店铺 ↗","store",theme);
                     by=101;
                 }
-                Rectangle bar=new Rectangle(14,by,Math.Max(1,LayoutWidth-28),47);Glass(g,bar,19,Color.FromArgb(158,theme.PanelBottom),theme.Rim);using(var pen=new Pen(Color.White,2)){g.DrawRectangle(pen,bar.X+15,bar.Y+14,18,17);g.DrawLine(pen,bar.X+18,bar.Y+14,bar.X+21,bar.Y+9);g.DrawLine(pen,bar.X+21,bar.Y+9,bar.X+29,bar.Y+9);g.DrawLine(pen,bar.X+29,bar.Y+9,bar.X+32,bar.Y+14);}string count=items.Count==0?"等待刷新":items.Count+" 件商品";Label(g,"商品、价格和库存以店铺实时数据为准",narrow?14:16,new Rectangle(bar.X+43,bar.Y,Math.Max(1,bar.Width-155),bar.Height),true,Color.White,false,false);Label(g,count,narrow?14:16,new Rectangle(bar.Right-112,bar.Y,96,bar.Height),true,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true,false);return bar.Bottom;
+                Rectangle bar=new Rectangle(14,by,Math.Max(1,LayoutWidth-28),47);Glass(g,bar,19,Color.FromArgb(158,theme.PanelBottom),theme.Rim);using(var pen=new Pen(Color.White,2)){g.DrawRectangle(pen,bar.X+15,bar.Y+14,18,17);g.DrawLine(pen,bar.X+18,bar.Y+14,bar.X+21,bar.Y+9);g.DrawLine(pen,bar.X+21,bar.Y+9,bar.X+29,bar.Y+9);g.DrawLine(pen,bar.X+29,bar.Y+9,bar.X+32,bar.Y+14);}string count=items.Count==0?"等待刷新":items.Count+" 件商品";Label(g,LayoutWidth<450?"以店铺为准":"商品、价格和库存以店铺实时数据为准",narrow?14:16,new Rectangle(bar.X+43,bar.Y,Math.Max(1,bar.Width-155),bar.Height),true,Color.White,false,false);Label(g,count,narrow?14:16,new Rectangle(bar.Right-112,bar.Y,96,bar.Height),true,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true,false);return bar.Bottom;
             }
             private void Cards(Graphics g,ThemeLook theme)
             {
                 GraphicsState saved=g.Save();g.SetClip(viewport);
                 if(items.Count==0){Label(g,"还没有商品内容",26,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2-65,viewport.Width-40,42),true,Color.White,true,false);Label(g,"点击“手动刷新”，读取店铺最新商品、价格和库存。",17,new Rectangle(viewport.X+22,viewport.Y+viewport.Height/2-16,viewport.Width-44,68),false,Color.White,true,true);Label(g,"需要购买时会打开真实商品页",14,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2+55,viewport.Width-40,30),false,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true,false);totalHeight=0;scroll=0;g.Restore(saved);return;}
-                bool narrow=LayoutWidth<640;int collapsed=narrow?166:142,expanded=narrow?302:270,y=viewport.Y-scroll;
+                bool narrow=LayoutWidth<640;int collapsed=narrow?166:142,expanded=narrow?302:270;
+                totalHeight=items.Sum(item=>item.Id==expandedId?expanded:collapsed)+(items.Count-1)*10;
+                Clamp();
+                int y=viewport.Y-scroll;
                 foreach(var item in items){bool open=item.Id==expandedId;int height=open?expanded:collapsed;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);if(card.Bottom>=viewport.Top&&card.Top<=viewport.Bottom)Card(g,card,item,open,theme,narrow);y+=height+10;}
-                totalHeight=y-(viewport.Y-scroll)-10;g.Restore(saved);Clamp();ScrollBar(g,theme);
+                g.Restore(saved);ScrollBar(g,theme);
             }
             private void Card(Graphics g,Rectangle card,ShopItem item,bool open,ThemeLook theme,bool narrow)
             {
@@ -376,9 +380,35 @@ namespace CodexAccountDock
                 if(!open)return;int divider=narrow?card.Y+159:card.Y+125;using(var pen=new Pen(Color.FromArgb(125,theme.Rim),1))g.DrawLine(pen,card.X+20,divider,card.Right-20,divider);Label(g,"商品简介",18,new Rectangle(card.X+24,divider+11,120,30),true,Color.White,false,false);Label(g,item.Summary,narrow?16:18,new Rectangle(card.X+25,divider+45,card.Width-50,card.Bottom-divider-58),false,Color.White,false,true);
             }
             private void Pill(Graphics g,Rectangle box,string text,ThemeLook theme){Glass(g,box,14,Color.FromArgb(190,theme.ButtonBottom),theme.Rim);Label(g,text,15,box,true,Color.White,true,false);}
-            private void Status(Graphics g,ThemeLook theme){Rectangle bar=new Rectangle(12,LayoutHeight-48,Math.Max(1,LayoutWidth-24),36);Glass(g,bar,16,Color.FromArgb(192,theme.PanelBottom),theme.Rim);Label(g,status,LayoutWidth<380?14:16,new Rectangle(bar.X+13,bar.Y,Math.Max(1,bar.Width-26),bar.Height),true,Color.White,false,false);}
+            private void Status(Graphics g,ThemeLook theme){Rectangle bar=new Rectangle(12,LayoutHeight-48,Math.Max(1,LayoutWidth-24),36);Glass(g,bar,16,Color.FromArgb(192,theme.PanelBottom),theme.Rim);string display=LayoutWidth<380?status.Replace(" · 仅手动刷新",""):status;Label(g,display,LayoutWidth<380?14:16,new Rectangle(bar.X+13,bar.Y,Math.Max(1,bar.Width-26),bar.Height),true,Color.White,false,false);}
             private void ScrollBar(Graphics g,ThemeLook theme){int max=Math.Max(0,totalHeight-viewport.Height);if(max<=0)return;int h=Math.Max(30,viewport.Height*viewport.Height/Math.Max(viewport.Height,totalHeight)),y=viewport.Y+(viewport.Height-h)*scroll/max;using(var brush=new SolidBrush(Color.FromArgb(170,theme.Accent)))using(var path=GraphicsExtensions.CreateRoundedPath(new Rectangle(viewport.Right-6,y,4,h),2))g.FillPath(brush,path);}
-            private void Clamp(){int max=Math.Max(0,totalHeight-Math.Max(1,viewport.Height));scroll=Math.Max(0,Math.Min(scroll,max));}private void SetScroll(int value){scroll=value;Clamp();Invalidate();}protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);SetScroll(scroll-(e.Delta>0?95:-95));}
+            private void Clamp(){int max=Math.Max(0,totalHeight-Math.Max(1,viewport.Height));scroll=Math.Max(0,Math.Min(scroll,max));}
+            private void SetScroll(int value)
+            {
+                int previous=scroll;
+                scroll=value;Clamp();
+                if(previous!=scroll)Invalidate();
+            }
+            internal void CheckBottomCollapse()
+            {
+                string original=expandedId,last=items.Last().Id;
+                expandedId=last;Refresh();SetScroll(int.MaxValue);Update();
+                expandedId=null;Refresh();
+                int top=viewport.Bottom-(LayoutWidth<640?166:142);
+                if(!hits.Any(h=>h.Kind=="toggle" && h.Id==last && h.Box.Y==top+10))
+                    throw new Exception("Last card hit misplaced after collapse");
+                int invalidations=0;
+                InvalidateEventHandler count=delegate{invalidations++;};
+                Invalidated+=count;
+                try
+                {
+                    OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,0,0,-120));
+                    OnKeyDown(new KeyEventArgs(Keys.PageDown));
+                    if(invalidations!=0)throw new Exception("Redundant repaint at scroll limit");
+                }
+                finally{Invalidated-=count;expandedId=original;SetScroll(0);Refresh();}
+            }
+            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scroll-(e.Delta>0?95:-95));}
             protected override bool IsInputKey(Keys keyData)
             {Keys key=keyData&Keys.KeyCode;return key==Keys.PageDown||key==Keys.PageUp||key==Keys.Home||key==Keys.End||base.IsInputKey(keyData);}
             protected override void OnKeyDown(KeyEventArgs e)
@@ -388,7 +418,7 @@ namespace CodexAccountDock
             }
             protected override void OnMouseDown(MouseEventArgs e)
             {
-                base.OnMouseDown(e);e=LogicalMouse(e);if(e.Button!=MouseButtons.Left)return;Focus();for(int i=hits.Count-1;i>=0;i--)if(hits[i].Box.Contains(e.Location)){Hit hit=hits[i];if(hit.Kind=="refresh")RefreshClicked();else if(hit.Kind=="store")OpenStore();else if(hit.Kind=="hide")owner.Hide();else if(hit.Kind=="close")owner.Close();else if(hit.Kind=="toggle"){expandedId=expandedId==hit.Id?null:hit.Id;Clamp();Invalidate();}else if(hit.Kind=="open"){ShopItem item=items.FirstOrDefault(delegate(ShopItem candidate){return candidate.Id==hit.Id;});if(item!=null)OpenProduct(item.Link);}return;}if(e.Y<82)Native.BeginWindowDrag(owner.Handle);
+                base.OnMouseDown(e);e=LogicalMouse(e);if(e.Button!=MouseButtons.Left)return;Focus();for(int i=hits.Count-1;i>=0;i--)if(hits[i].Box.Contains(e.Location)){Hit hit=hits[i];if(hit.Kind=="refresh")RefreshClicked();else if(hit.Kind=="store")OpenStore();else if(hit.Kind=="hide")owner.Hide();else if(hit.Kind=="close")owner.Close();else if(hit.Kind=="toggle"){expandedId=expandedId==hit.Id?null:hit.Id;Invalidate();}else if(hit.Kind=="open"){ShopItem item=items.FirstOrDefault(delegate(ShopItem candidate){return candidate.Id==hit.Id;});if(item!=null)OpenProduct(item.Link);}return;}if(e.Y<82)Native.BeginWindowDrag(owner.Handle);
             }
             private async void RefreshClicked(){await owner.RefreshNow();}protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);e=LogicalMouse(e);Cursor=hits.Any(delegate(Hit hit){return hit.Box.Contains(e.Location);})?Cursors.Hand:Cursors.Default;}
             private static void OpenStore(){try{Process.Start(new ProcessStartInfo(StoreUrl){UseShellExecute=true});}catch{}}

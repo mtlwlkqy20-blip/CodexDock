@@ -507,7 +507,10 @@ namespace CodexAccountDock
                     Assert(test.DiagnosticFirstPreviewState=="需重登 ›" && test.DiagnosticFirstPreviewDetail.Contains("重登"),"revoked token has actionable preview status and details");
                     SaveUiShot(test,"stagger-auth-rejected.png");
                     test.Size=new Size(1080,1290);test.Refresh();Application.DoEvents();SaveUiShot(test,"stagger-dpi-150.png");
-                    test.Size=new Size(720,860);test.Refresh();Application.DoEvents();
+                    foreach(var afterDpi in new[]{new Size(720,860),new Size(1080,1290),new Size(500,620),new Size(720,860)}){
+                        test.Size=afterDpi;test.Refresh();Application.DoEvents();
+                        Assert(test.DiagnosticBoundsInside(),"controls after DPI change "+afterDpi+" "+test.DiagnosticBoundsProblem());
+                    }
                     foreach (string theme in new[] { "heritage","spring","summer","autumn","winter","custom" })
                     {
                         ThemeSelection.Select(theme,false); test.RefreshGlass(); test.Update();
@@ -982,7 +985,7 @@ namespace CodexAccountDock
                 int accountHeight=40+rows*48+4;
                 accountSection.SetBounds(0,y,width,accountHeight);y+=accountHeight;
                 accountGrid.SetBounds(18,39,width-36,rows*48+4);
-                foreach(AccountEditor editor in editors)editor.Size=new Size(Math.Max(165,(accountGrid.Width-columns*6)/columns),42);
+                foreach(AccountEditor editor in editors)editor.LayoutRow(Math.Max(165,(accountGrid.Width-columns*6)/columns));
                 int messageHeight=uniformMode?156:190;
                 messageSection.SetBounds(0,y,width,messageHeight);y+=messageHeight;
                 int tabWidth=narrow?104:150;
@@ -1827,14 +1830,22 @@ namespace CodexAccountDock
                 Height = 42; Margin = new Padding(0, 0, 5, 6); Padding = Padding.Empty;
                 string display=(meta.Email??"未命名账号").Split('@')[0];
                 selected = new PlanAccountCheck { Checked = saved != null && saved.Selected, Text = display, Badge=((char)('A'+index%26)).ToString(),Variant=index };
-                selected.SetBounds(12,6,Width-74,30); selected.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
                 badge=selected;
                 authorizeButton = new PlanGlassButton {Text="授权",Font=new Font("楷体",16,FontStyle.Bold,GraphicsUnit.Pixel),Radius=9};
-                authorizeButton.SetBounds(Width-57,6,44,30); authorizeButton.Anchor=AnchorStyles.Top|AnchorStyles.Right;authorizeButton.Click+=delegate{authorize(meta);};
+                authorizeButton.Click+=delegate{authorize(meta);};
                 selected.CheckedChanged += delegate { if (changed != null) changed(); };
                 Controls.AddRange(new Control[] { selected, authorizeButton });authorizeButton.BringToFront();Alpha=75;
+                LayoutRow(Width);
                 tip.SetToolTip(selected, meta.Email); tip.SetToolTip(badge, meta.Email);
                 RefreshAuth();
+            }
+            // ApplyPlanGeometry scales the entire subtree. A second pass by the
+            // WinForms right anchors would offset the button on the way back down.
+            internal void LayoutRow(int width)
+            {
+                Size=new Size(width,42);
+                selected.SetBounds(12,6,width-74,30);
+                authorizeButton.SetBounds(width-57,6,44,30);
             }
             internal PlanAccount Value() { return new PlanAccount { Id = meta.Id, Selected = selected.Checked, Message = MessageText }; }
             internal void RefreshAuth(IEnumerable<PlanEvent> events = null)

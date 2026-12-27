@@ -211,8 +211,8 @@ namespace CodexAccountDock
 
         private sealed class ResetCanvas : Control
         {
-            private float ContentScale{get{return Math.Max(1f,owner.ClientSize.Height/860f);}}
-            private int LayoutWidth{get{return Math.Max(1,(int)(base.Width/ContentScale));}}
+            private float ContentScale{get{return Math.Max(1f,Math.Min(owner.ClientSize.Height/860f,owner.ClientSize.Width/720f));}}
+            internal int LayoutWidth{get{return Math.Max(1,(int)(base.Width/ContentScale));}}
             private int LayoutHeight{get{return Math.Max(1,(int)(base.Height/ContentScale));}}
             private Rectangle LayoutRectangle{get{return new Rectangle(0,0,LayoutWidth,LayoutHeight);}}
             private MouseEventArgs LogicalMouse(MouseEventArgs e){return new MouseEventArgs(e.Button,e.Clicks,(int)(e.X/ContentScale),(int)(e.Y/ContentScale),e.Delta);}
@@ -236,6 +236,7 @@ namespace CodexAccountDock
             internal bool ForecastTab {get{return forecastTab;}}
             private int ipScroll,ipScrollMax;
             private Rectangle ipViewport;
+            internal int IpBodyHeight;
             private int forecastScroll,forecastScrollMax;
             private Rectangle forecastViewport;
             private Rectangle? hitClip;
@@ -251,15 +252,18 @@ namespace CodexAccountDock
                 Graphics g=e.Graphics;g.ScaleTransform(ContentScale,ContentScale);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;hits.Clear();
                 ThemeLook theme=ThemeVisual.Current;bool narrow=LayoutWidth<480,shortView=LayoutHeight<650;
                 using(var veil=new SolidBrush(Color.FromArgb(ThemeVisual.IsReferenceCustom?0:60,theme.PanelBottom)))g.FillRectangle(veil,LayoutRectangle);
-                int top=narrow?97:101;
+                bool compactProvider=!forecastTab && IpProvider!=0 && LayoutHeight<400;
+                int top=compactProvider?46:narrow?97:101;
+                if(compactProvider)Label(g,"IP 查询",22,new Rectangle(18,6,LayoutWidth-200,36),true,ThemeVisual.HeaderInk,false);
+                else
                 Label(g,"重置 / IP 查询",narrow?29:38,new Rectangle(18,12,narrow?LayoutWidth-36:280,48),true,ThemeVisual.HeaderInk,false);
-                int buttonY=narrow?60:22;
+                int buttonY=compactProvider?6:narrow?60:22;
                 Button(g,new Rectangle(LayoutWidth-60,buttonY,40,36),"×","close",theme);
                 bool activeBusy=forecastTab?ForecastBusy:IpBusy;
                 string refreshText=activeBusy?"取消":forecastTab?"刷新预告":"查询 IP";
                 Button(g,new Rectangle(LayoutWidth-178,buttonY,108,36),refreshText,"refresh",theme);
                 string subtitle=forecastTab?"第三方额度重置消息 · 手动查询":"当前出口 · IP 纯净度";
-                Label(g,subtitle,narrow?16:18,new Rectangle(20,narrow?48:60,narrow?LayoutWidth-210:LayoutWidth-40,narrow?0:28),true,ThemeVisual.HeaderInk,false);
+                if(!compactProvider)Label(g,subtitle,narrow?16:18,new Rectangle(20,narrow?48:60,narrow?LayoutWidth-210:LayoutWidth-40,narrow?0:28),true,ThemeVisual.HeaderInk,false);
                 Rectangle tabs=new Rectangle(14,top,LayoutWidth-28,48);Glass(g,tabs,20,Color.FromArgb(150,theme.PanelBottom),theme.Rim);
                 int half=(tabs.Width-10)/2;
                 Tab(g,new Rectangle(tabs.X+5,tabs.Y+5,half,38),"第三方预告",forecastTab,"forecast",theme);
@@ -273,6 +277,7 @@ namespace CodexAccountDock
                 else
                 {
                     ipViewport=new Rectangle(14,contentY,LayoutWidth-28,Math.Max(36,footerY-contentY-52));
+                    IpBodyHeight=ipViewport.Height-4;
                     if(IpProvider==0)DrawIpPanel(g,ipViewport,theme,narrow,shortView);else DrawProvider(g,ipViewport,theme);
                     SourceButtons(g,24,footerY-42,LayoutWidth-48,theme);
                 }
@@ -381,16 +386,24 @@ namespace CodexAccountDock
             }
             private void DrawProvider(Graphics g,Rectangle view,ThemeLook theme){
                 Glass(g,view,22,Color.FromArgb(165,theme.PanelBottom),theme.Rim);
-                Label(g,IpProvider==1?"IPPure":"CleanIP",26,new Rectangle(view.X+18,view.Y+12,view.Width-36,36),true,Color.White,false);
-                Label(g,ProviderTimes[IpProvider]==null?(ProviderErrors[IpProvider]??"尚未查询"):((ProviderErrors[IpProvider]==null?"":ProviderErrors[IpProvider]+" · ")+"上次成功 "+ProviderTimes[IpProvider]),15,new Rectangle(view.X+18,view.Y+50,view.Width-36,26),false,Color.White,false);
                 string text=ProviderReports[IpProvider]??"";bool ready=text.Length>0;
                 string ip=ProviderField(text,IpProvider==1?"出口 IP":"IP"),place=ProviderField(text,IpProvider==1?"地区":"归属地"),isp=ProviderField(text,IpProvider==1?"运营商":"运营商 / ASN");
                 string scoreLine=ProviderField(text,IpProvider==1?"风险分":"CleanIP 评分");
                 var scoreMatch=System.Text.RegularExpressions.Regex.Match(scoreLine,IpProvider==1?@"^\d{1,3}":@"(\d{1,3})/100");
                 string score=scoreMatch.Success?(IpProvider==1?scoreMatch.Value:scoreMatch.Groups[1].Value):"—";
-                int width=view.Width-36;int total=570;ipScrollMax=Math.Max(0,total-(view.Height-132));ipScroll=Math.Min(ipScroll,ipScrollMax);
-                var state=g.Save();var body=new Rectangle(view.X+12,view.Y+84,view.Width-24,Math.Max(1,view.Height-132));g.SetClip(body,CombineMode.Intersect);hitClip=body;
-                int x=view.X+18,y=view.Y+84-ipScroll;
+                // Short panels scroll the heading and actions with the result cards.
+                bool compact=view.Height<220;
+                var body=new Rectangle(view.X+12,view.Y+(compact?2:84),view.Width-24,view.Height-(compact?4:132));
+                IpBodyHeight=body.Height;
+                int width=view.Width-36,total=570+(compact?132:0);
+                ipScrollMax=Math.Max(0,total-body.Height);ipScroll=Math.Min(ipScroll,ipScrollMax);
+                int origin=compact?body.Y-ipScroll:view.Y;
+                var state=g.Save();
+                if(compact){g.SetClip(body,CombineMode.Intersect);hitClip=body;}
+                Label(g,IpProvider==1?"IPPure":"CleanIP",26,new Rectangle(view.X+18,origin+12,view.Width-36,36),true,Color.White,false);
+                Label(g,ProviderTimes[IpProvider]==null?(ProviderErrors[IpProvider]??"尚未查询"):((ProviderErrors[IpProvider]==null?"":ProviderErrors[IpProvider]+" · ")+"上次成功 "+ProviderTimes[IpProvider]),15,new Rectangle(view.X+18,origin+50,view.Width-36,26),false,Color.White,false);
+                if(!compact){g.SetClip(body,CombineMode.Intersect);hitClip=body;}
+                int x=view.X+18,y=body.Y+(compact?84:0)-ipScroll;
                 var identity=new Rectangle(x,y,width,108);Glass(g,identity,18,Color.FromArgb(190,theme.PanelTop),theme.Rim);
                 Label(g,"当前来源出口",17,new Rectangle(x+16,y+10,width-32,23),false,Color.White,false);
                 DrawIpAddress(g,ready?Unknown(ip):(ProviderErrors[IpProvider]==null?"等待查询":"暂无结果"),new Rectangle(x+16,y+38,width-32,40),LayoutWidth<480,theme);
@@ -407,11 +420,13 @@ namespace CodexAccountDock
                 InfoRow(g,facts,IpProvider==1?"住宅 IP":"IP 类型",Unknown(ProviderField(text,IpProvider==1?"住宅 IP":"IP 类型")),2,theme);
                 InfoRow(g,facts,IpProvider==1?"风险说明":"风险标记",IpProvider==1?"分数来自 IPPure":Unknown(ProviderField(text,"风险标记")),3,theme);
                 y+=246;Field(g,"仅表示访问此来源的出口；不代表 Codex 实际线路。",16,new Rectangle(x+4,y,width-8,42),false,Color.White);
-                hitClip=null;g.Restore(state);
-                if(ipScrollMax>0){int h=Math.Max(20,body.Height*body.Height/total);int sy=body.Y+(body.Height-h)*ipScroll/ipScrollMax;using(var brush=new SolidBrush(Color.FromArgb(200,theme.Accent)))g.FillRectangle(brush,new Rectangle(view.Right-7,sy,3,h));}
+                if(!compact){hitClip=null;g.Restore(state);}
+                int actionY=(compact?origin+total:view.Bottom)-40;
                 int actionWidth=Math.Min(150,(view.Width-48)/2);
-                Button(g,new Rectangle(view.X+18,view.Bottom-40,actionWidth,30),"打开原站 ↗","providerWeb",theme);
-                if(ready)Button(g,new Rectangle(view.X+30+actionWidth,view.Bottom-40,actionWidth,30),"复制 IP","copyIp",theme);
+                Button(g,new Rectangle(view.X+18,actionY,actionWidth,30),"打开原站 ↗","providerWeb",theme);
+                if(ready)Button(g,new Rectangle(view.X+30+actionWidth,actionY,actionWidth,30),"复制 IP","copyIp",theme);
+                if(compact){hitClip=null;g.Restore(state);}
+                if(ipScrollMax>0){int h=Math.Max(20,body.Height*body.Height/total);int sy=body.Y+(body.Height-h)*ipScroll/ipScrollMax;using(var brush=new SolidBrush(Color.FromArgb(200,theme.Accent)))g.FillRectangle(brush,new Rectangle(view.Right-7,sy,3,h));}
             }
             internal static string ProviderField(string report,string key){
                 foreach(string raw in (report??"").Split('\n')){string line=raw.Trim();if(!line.StartsWith(key,StringComparison.OrdinalIgnoreCase))continue;
@@ -705,7 +720,7 @@ namespace CodexAccountDock
             internal bool HitBounds(){return hits.All(hit=>LayoutRectangle.Contains(hit.Box));}
             internal bool ActionHitsDoNotOverlap()
             {
-                string[] actions={"close","refresh","ip","forecast","more","ipSource","source"};
+                string[] actions={"close","refresh","ip","forecast","more","ipSource","source","ipPure","cleanIp","providerWeb","copyIp"};
                 List<Hit> active=hits.Where(hit=>actions.Contains(hit.Kind)).ToList();
                 for(int i=0;i<active.Count;i++)for(int j=i+1;j<active.Count;j++)if(Rectangle.Intersect(active[i].Box,active[j].Box).Width>0 && Rectangle.Intersect(active[i].Box,active[j].Box).Height>0)return false;
                 return true;
@@ -725,13 +740,16 @@ namespace CodexAccountDock
             internal void ScrollTop(){ipScroll=0;Invalidate();}
             internal void ScrollBottom(){ipScroll=ipScrollMax;Invalidate();}
             internal void DiagnosticKey(Keys key){HandleScrollKey(key);}
+            internal void DiagnosticWheel(int delta){OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,0,0,delta));}
             private void ScrollBy(int amount){ipScroll=Math.Max(0,Math.Min(ipScrollMax,ipScroll+amount));Invalidate();}
             private void ForecastScrollBy(int amount){forecastScroll=Math.Max(0,Math.Min(forecastScrollMax,forecastScroll+amount));Invalidate();}
+            private int PageStep {get{return Math.Max(1,(forecastTab?forecastViewport.Height-4:IpBodyHeight)-24);}}
             private void HandleScrollKey(Keys key)
             {
-                int page=Math.Max(60,(forecastTab?forecastViewport:ipViewport).Height-24);
-                if(key==Keys.Up){if(forecastTab)ForecastScrollBy(-36);else ScrollBy(-36);}
-                else if(key==Keys.Down){if(forecastTab)ForecastScrollBy(36);else ScrollBy(36);}
+                int page=PageStep;
+                int line=Math.Min(36,page);
+                if(key==Keys.Up){if(forecastTab)ForecastScrollBy(-line);else ScrollBy(-line);}
+                else if(key==Keys.Down){if(forecastTab)ForecastScrollBy(line);else ScrollBy(line);}
                 else if(key==Keys.PageUp){if(forecastTab)ForecastScrollBy(-page);else ScrollBy(-page);}
                 else if(key==Keys.PageDown){if(forecastTab)ForecastScrollBy(page);else ScrollBy(page);}
                 else if(key==Keys.Home){if(forecastTab)forecastScroll=0;else ipScroll=0;Invalidate();}
@@ -745,12 +763,16 @@ namespace CodexAccountDock
             }
             protected override void OnKeyDown(KeyEventArgs e)
             {
-                base.OnKeyDown(e);int before=ipScroll;HandleScrollKey(e.KeyCode);if(ipScroll!=before)e.Handled=true;
+                base.OnKeyDown(e);int before=forecastTab?forecastScroll:ipScroll;
+                HandleScrollKey(e.KeyCode);
+                if((forecastTab?forecastScroll:ipScroll)!=before)e.Handled=true;
             }
             protected override void OnMouseWheel(MouseEventArgs e)
             {
                 base.OnMouseWheel(e);
-                if(forecastTab)ForecastScrollBy(e.Delta>0?-72:72);else ScrollBy(e.Delta>0?-72:72);
+                if(e.Delta==0)return;
+                int step=Math.Min(72,PageStep)*(e.Delta>0?-1:1);
+                if(forecastTab)ForecastScrollBy(step);else ScrollBy(step);
             }
             protected override async void OnMouseDown(MouseEventArgs e)
             {
@@ -762,8 +784,8 @@ namespace CodexAccountDock
                     else if(hit.Kind=="ip" || hit.Kind=="forecast")SetTab(hit.Kind=="forecast");
                     else if(hit.Kind=="more")
                     {
-                        if(forecastTab){if(forecastScroll>=forecastScrollMax){forecastScroll=0;Invalidate();}else ForecastScrollBy(Math.Max(60,forecastViewport.Height-24));}
-                        else{if(ipScroll>=ipScrollMax)ScrollTop();else ScrollBy(Math.Max(60,ipViewport.Height-24));}
+                        if(forecastTab){if(forecastScroll>=forecastScrollMax){forecastScroll=0;Invalidate();}else ForecastScrollBy(PageStep);}
+                        else{if(ipScroll>=ipScrollMax)ScrollTop();else ScrollBy(PageStep);}
                     }
                     else if(hit.Kind=="ipSource" || hit.Kind=="ipPure" || hit.Kind=="cleanIp"){
                         if(IpBusy)return;IpProvider=hit.Kind=="ipPure"?1:hit.Kind=="cleanIp"?2:0;ipScroll=0;IpStatus="已选择 "+(IpProvider==0?"ip.net.coffee":IpProvider==1?"IPPure":"CleanIP")+" · 点击查询刷新";Invalidate();
@@ -894,6 +916,13 @@ namespace CodexAccountDock
                             test.Size=size;test.Canvas.SetTab(false);test.Canvas.ScrollTop();test.Update();Application.DoEvents();
                             if(!test.Canvas.HitBounds() || !test.Canvas.ActionHitsDoNotOverlap())throw new Exception("IP hit bounds or overlap "+size);
                             if(size.Width==320 && (!test.Canvas.HasHit("more") || test.Canvas.IpScrollMaximum<=0))throw new Exception("Small viewport more button");
+                            if(size.Width==320){
+                                test.Canvas.DiagnosticWheel(-120);
+                                int moved=test.Canvas.IpScroll;
+                                if(moved<=0 || moved>test.Canvas.IpBodyHeight-24)throw new Exception("Wheel skipped IP content");
+                                test.Canvas.DiagnosticWheel(120);
+                                if(test.Canvas.IpScroll!=0)throw new Exception("Wheel reverse failed");
+                            }
                             Shot(test,"reset-ip-"+size.Width+"x"+size.Height+(size.Width==320?"-top":"")+".png");
                             if(size.Width<=384)
                             {
@@ -908,6 +937,33 @@ namespace CodexAccountDock
                         if(!test.Canvas.HitBounds() || !test.Canvas.ActionHitsDoNotOverlap())throw new Exception("Intermediate score autumn theme bounds");Shot(test,"reset-ip-score64-autumn-384x520.png");
                         full.TrustScore=null;ThemeSelection.Select("winter",false);test.Size=new Size(720,860);test.Canvas.ScrollTop();test.Update();Application.DoEvents();
                         if(!test.Canvas.HitBounds() || !test.Canvas.ActionHitsDoNotOverlap())throw new Exception("Unknown score winter theme bounds");Shot(test,"reset-ip-score-unknown-winter-720x860.png");
+                        foreach(int provider in new[]{1,2})
+                        {
+                            var panel=test.Canvas;
+                            panel.IpProvider=provider;
+                            panel.ProviderReports[provider]=provider==1?"出口 IP: 192.0.2.8\n风险分: 12":"IP: 192.0.2.8\nCleanIP 评分: 88/100";
+                            panel.ProviderTimes[provider]="09:30";
+                            foreach(Size size in new[]{new Size(320,300),new Size(384,520),new Size(720,860),new Size(320,1200)})
+                            {
+                                test.Size=size;panel.DiagnosticKey(Keys.Home);panel.Refresh();
+                                if(panel.LayoutWidth<panel.Width || panel.IpBodyHeight<70 || !panel.HitBounds() || !panel.ActionHitsDoNotOverlap())throw new Exception("Provider viewport "+size+" width="+panel.LayoutWidth+" body="+panel.IpBodyHeight+" bounds="+panel.HitBounds()+" actions="+panel.ActionHitsDoNotOverlap());
+                                string name="reset-"+(provider==1?"ippure":"cleanip")+"-"+size.Width+"x"+size.Height;
+                                if(size.Height==300 && panel.HasHit("providerWeb"))throw new Exception("Provider action over heading");
+                                if(size.Height==300 || size.Height==520)Shot(test,name+"-top.png");
+                                panel.DiagnosticKey(Keys.PageUp);
+                                if(panel.IpScroll!=0)throw new Exception("Provider upper boundary");
+                                panel.DiagnosticKey(Keys.PageDown);
+                                if(panel.IpScroll!=Math.Min(panel.IpScrollMaximum,panel.IpBodyHeight-24))throw new Exception("Provider page gap");
+                                if(size.Height==300){panel.Refresh();Shot(test,name+"-body.png");}
+                                panel.DiagnosticKey(Keys.PageUp);
+                                if(panel.IpScroll!=0)throw new Exception("Provider reverse page");
+                                panel.DiagnosticKey(Keys.End);panel.DiagnosticKey(Keys.PageDown);panel.Refresh();
+                                if(panel.IpScroll!=panel.IpScrollMaximum || !panel.HasHit("providerWeb") || !panel.HasHit("copyIp") || !panel.HitBounds() || !panel.ActionHitsDoNotOverlap())throw new Exception("Provider action bounds "+size);
+                                if(size.Height==300)Shot(test,name+"-bottom.png");
+                            }
+                            panel.ProviderReports[provider]=panel.ProviderTimes[provider]=null;
+                            panel.IpProvider=0;panel.ScrollTop();
+                        }
                         full.TrustScore=0;ThemeSelection.Select(originalTheme,false);
                         if(ipCalls!=1 || forecastCalls!=2)throw new Exception("Rendering must not fetch");
 
@@ -964,7 +1020,7 @@ namespace CodexAccountDock
                         pending=test.RefreshNow();await Task.Delay(40);test.Close();
                         if(await Task.WhenAny(pending,Task.Delay(1000))!=pending)throw new Exception("Close cancellation");
                         if((store.Settings.Accounts??new List<AccountMeta>()).Count!=0)throw new Exception("IP UI mutated accounts");
-                        Console.WriteLine("RESET_REMINDER_OK forecast_first unified_theme_colors clear_states=unread,empty,announced,inferred,expired,stale,failed,cancelled source_and_query_times responsive_scroll ip_native purity_cards manual_only preserve_failure cancel_tab hide_show close keyboard_scroll more_button hit_bounds no_action_overlap widths=320x300,384x520,720x860 forecast_themes=heritage,summer,autumn ip_themes=summer,autumn,winter screenshots=26 offline_fakes no_account_mutation no_network");code=0;
+                        Console.WriteLine("RESET_REMINDER_OK forecast_first unified_theme_colors clear_states=unread,empty,announced,inferred,expired,stale,failed,cancelled source_and_query_times responsive_scroll ip_native purity_cards manual_only preserve_failure cancel_tab hide_show close keyboard_scroll more_button hit_bounds no_action_overlap widths=320x300,384x520,720x860,320x1200 forecast_themes=heritage,summer,autumn ip_themes=summer,autumn,winter provider_pages=ippure,cleanip screenshots=34 offline_fakes no_account_mutation no_network");code=0;
                     }
                     catch(Exception ex){Console.WriteLine("RESET_REMINDER_FAILED "+ex);}
                     finally{try{ThemeSelection.Select(originalTheme,false);}catch{}test.Close();}
