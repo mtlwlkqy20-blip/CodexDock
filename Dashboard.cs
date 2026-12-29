@@ -292,7 +292,7 @@ namespace CodexAccountDock
             GlassBackdrop.PrepareTheme();
             DynamicBackground.Attach(this);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Text = DashboardNative.WindowTitle;
+            Text = context == null || store.IsPreview ? DashboardNative.WindowTitle + " · 预览" : DashboardNative.WindowTitle;
             AccessibleName = "CodexDock 账户仪表盘";
             BackColor = Palette.Background;
             ForeColor = Palette.Ink;
@@ -595,12 +595,18 @@ namespace CodexAccountDock
             UpdateGlassOutline();
             registeredHandle = Handle;
             // Preview instances never steal the user's shortcut.
-            if (store != null && !store.IsPreview) registered = Native.RegisterHotKey(Handle, HotkeyId, 0x4003, (int)Keys.D);
+            if (context != null && store != null && !store.IsPreview)
+            {
+                DashboardNative.MarkDashboard(Handle);
+                registered = Native.RegisterHotKey(Handle, HotkeyId, 0x4003, (int)Keys.D);
+            }
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            if (registeredHandle != IntPtr.Zero) DashboardNative.UnmarkDashboard(registeredHandle);
             if (registered) Native.UnregisterHotKey(registeredHandle, HotkeyId);
+            registeredHandle = IntPtr.Zero;
             registered = false;
             base.OnHandleDestroyed(e);
         }
@@ -623,7 +629,9 @@ namespace CodexAccountDock
             }
             if ((m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId) || m.Msg == DashboardNative.OpenMessage)
             {
+                if (context == null || (m.Msg == DashboardNative.OpenMessage && store.IsPreview)) return;
                 context.TogglePopup(Cursor.Position);
+                m.Result = Visible && WindowState != FormWindowState.Minimized ? new IntPtr(1) : IntPtr.Zero;
                 return;
             }
             base.WndProc(ref m);
@@ -693,17 +701,22 @@ namespace CodexAccountDock
         public void ShowNear(Point anchor)
         {
             Rectangle area = Screen.FromPoint(anchor).WorkingArea;
-            MaximizedBounds = area;
-            if (!Visible)
-            {
-                Size size=DpiSupport.FitWindow(area,DpiSupport.DpiForPoint(anchor));
-                MinimumSize = new Size(Math.Min(280, size.Width), Math.Min(420, size.Height));
-                Size = size;
-                if(referenceSurface!=null)referenceSurface.FitContent();
-                Location = new Point(area.Right - Width - 6, Math.Max(area.Top + 6, area.Top + (area.Height - Height) / 2));
-            }
+            bool hidden = !Visible;
             WindowState = FormWindowState.Normal;
-            Show();
+            if (hidden || !Screen.AllScreens.Any(s => s.WorkingArea.Contains(Bounds)))
+            {
+                int dpi = DpiSupport.DpiForPoint(anchor);
+                Size size = DpiSupport.FitWindow(area, dpi);
+                FitReferenceDisplay(area, dpi, new Point(area.Right - size.Width - 6, area.Top + (area.Height - size.Height) / 2));
+                if(referenceSurface!=null)referenceSurface.FitContent();
+                // FitContent can change both dimensions once it knows the account
+                // count and destination monitor. Anchor the final size, not the estimate.
+                Location = new Point(Math.Max(area.Left, area.Right - Width - 6),
+                                     area.Top + Math.Max(0, (area.Height - Height) / 2));
+            }
+            if (hidden) Show();
+            // Do not put a disabled dashboard over a modal editor or confirmation.
+            if (DashboardNative.ActivateDialog(Handle)) return;
             BringToFront();
             Activate();
             // Foreground once, without permanently covering other applications.
@@ -1557,7 +1570,16 @@ namespace CodexAccountDock
         public bool RunHotkeyMessageTest()
         {
             Native.SendHotkeyMessage(Handle, HotkeyId);
-            if (!Visible || !Screen.FromControl(this).WorkingArea.IntersectsWith(Bounds)) return false;
+            if (!Visible || !Screen.FromControl(this).WorkingArea.Contains(Bounds)) return false;
+            Hide();
+            Native.SendHotkeyMessage(Handle, HotkeyId);
+            if (!Visible || !Screen.FromControl(this).WorkingArea.Contains(Bounds)) return false;
+            Location = new Point(SystemInformation.VirtualScreen.Left - Width - 40, Top);
+            Native.SendHotkeyMessage(Handle, HotkeyId);
+            if (!Screen.FromControl(this).WorkingArea.Contains(Bounds)) return false;
+            WindowState = FormWindowState.Minimized;
+            Native.SendHotkeyMessage(Handle, HotkeyId);
+            if (WindowState != FormWindowState.Normal || !Visible || !Screen.FromControl(this).WorkingArea.Contains(Bounds)) return false;
             foreach(Rectangle workArea in new[]{new Rectangle(0,0,1920,1040),new Rectangle(0,0,1366,728),new Rectangle(0,0,1024,576),new Rectangle(-800,0,800,480)})
             {
                 Size fitted=ReferenceWindowSize(workArea);
@@ -2037,11 +2059,80 @@ namespace CodexAccountDock
         public const string WindowTitle = "CodexDock · 账户仪表盘";
         public const int OpenMessage = 0x8011;
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string className, string title);
-        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
+        private const string DashboardProperty = "CodexDock.V3.PrimaryDashboard";
+        private delegate bool WindowVisitor(IntPtr window, IntPtr state);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visit, IntPtr state);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr window, string name, IntPtr value);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr window, string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr window, string name);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+        [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int pid);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr window, int message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-        public static void OpenExisting() { IntPtr window = FindWindow(null, WindowTitle); if (window != IntPtr.Zero) PostMessage(window, OpenMessage, IntPtr.Zero, IntPtr.Zero); }
+        internal static void MarkDashboard(IntPtr window) { SetProp(window, DashboardProperty, new IntPtr(1)); }
+        internal static void UnmarkDashboard(IntPtr window) { RemoveProp(window, DashboardProperty); }
+
+        private static bool IsDockProcess(IntPtr window, out int pid)
+        {
+            if (GetWindowThreadProcessId(window, out pid) == 0 || pid <= 0) return false;
+            try
+            {
+                using (var owner = System.Diagnostics.Process.GetProcessById(pid))
+                {
+                    string name = owner.ProcessName;
+                    return string.Equals(name, Path.GetFileNameWithoutExtension(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "CodexDock", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "CodexAccountDock", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (System.ComponentModel.Win32Exception) { return false; }
+        }
+
+        public static bool OpenExisting()
+        {
+            // Include tray-hidden windows. Diagnostic and preview windows never
+            // register the property. Older releases only have the original title.
+            IntPtr window = IntPtr.Zero;
+            int pid;
+            EnumWindows(delegate(IntPtr candidate, IntPtr state)
+            {
+                int owner;
+                if (GetProp(candidate, DashboardProperty) == IntPtr.Zero || !IsDockProcess(candidate, out owner)) return true;
+                window = candidate;
+                return false;
+            }, IntPtr.Zero);
+            bool legacy = window == IntPtr.Zero;
+            if (legacy) window = FindWindow(null, WindowTitle);
+            if (window == IntPtr.Zero || !IsDockProcess(window, out pid)) return false;
+            AllowSetForegroundWindow(pid);
+            const uint abortIfHung = 2, errorOnExit = 32;
+            IntPtr result;
+            if (SendMessageTimeout(window, OpenMessage, IntPtr.Zero, IntPtr.Zero, abortIfHung | errorOnExit, 1200, out result) == IntPtr.Zero)
+                return false;
+            if ((!legacy && result == IntPtr.Zero) || !IsWindowVisible(window) || IsIconic(window)) return false;
+            if (!ActivateDialog(window)) SetForegroundWindow(window);
+            return true;
+        }
+
+        internal static bool ActivateDialog(IntPtr window)
+        {
+            if (IsWindowEnabled(window)) return false;
+            IntPtr dialog = GetLastActivePopup(window);
+            if (dialog != window && dialog != IntPtr.Zero && IsWindowVisible(dialog))
+            {
+                if (IsIconic(dialog)) ShowWindow(dialog, 9);
+                SetForegroundWindow(dialog);
+            }
+            return true;
+        }
         public static void Activate(IntPtr window) { ShowWindow(window, 9); SetForegroundWindow(window); }
         public static void DarkCaption(IntPtr window)
         {

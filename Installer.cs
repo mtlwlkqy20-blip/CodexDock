@@ -452,6 +452,7 @@ namespace CodexAccountDock.Setup
                     new object[] { shortcutPath });
                 Type shortcutType = shortcut.GetType();
                 shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { executable });
+                shortcutType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "--show" });
                 shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut,
                     new object[] { Path.GetDirectoryName(executable) });
                 shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut,
@@ -649,7 +650,7 @@ namespace CodexAccountDock.Setup
                 ProcessExitCode = 0;
                 if (launchAfterInstall.Checked)
                 {
-                    Process.Start(new ProcessStartInfo(Path.Combine(target, Program.ProductExeName)) { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(Path.Combine(target, Program.ProductExeName), "--show") { UseShellExecute = true });
                 }
                 MessageBox.Show("CodexDock 已安装完成。\n\n位置：" + target,
                     "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);

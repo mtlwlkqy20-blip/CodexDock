@@ -39,7 +39,7 @@ namespace CodexAccountDock
             }
         }
         // Same-tag revisions are opt-in. A release without the marker is the original build.
-        internal const int CurrentRevision=5;
+        internal const int CurrentRevision=6;
         const string RevisionMarker=@"(?m)^\s*<!--\s*CodexDock revision:\s*(\d{1,8})\s*-->\s*$";
         internal static int ReadRevision(string notes)
         {
@@ -635,7 +635,7 @@ namespace CodexAccountDock
                 if(busy || ready==null || release==null)return;
                 if(!await Verify(ready,release)){status.Text="安装文件校验失败，请重新下载";install.Enabled=false;return;}
                 if(MessageBox.Show(this,"将退出账号助手并打开安装器。\r\n安装目录："+PortablePaths.Root+"\r\n请在安装器中确认更新，账号数据将保留。","安装更新",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-                try {Process.Start(new ProcessStartInfo(ready,"--update-target \""+PortablePaths.Root.TrimEnd('\\')+"\""){UseShellExecute=true});Application.Exit();}
+                try {Process.Start(new ProcessStartInfo(ready,"--update-target \""+PortablePaths.Root.TrimEnd('\\')+"\""){UseShellExecute=true});DockLifecycle.Record("install-update");Application.Exit();}
                 catch(Exception ex){status.Text="安装器未能启动 · "+ex.Message;}
             }
         }

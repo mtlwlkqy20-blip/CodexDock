@@ -181,34 +181,83 @@ namespace CodexAccountDock
                 return;
             }
 
-            bool created;
-            bool diagnostic = args.Any(delegate(string a) { return a == "--render-test" || a == "--perf-test" || a == "--hotkey-test"; });
-            using (Mutex mutex = new Mutex(true, diagnostic ? "Local\\CodexAccountDock.V3.Diagnostics" : "Local\\CodexAccountDock.V3.SingleInstance", out created))
+            bool renderTest = args.Contains("--render-test", StringComparer.OrdinalIgnoreCase);
+            bool idleTest = args.Contains("--perf-test", StringComparer.OrdinalIgnoreCase);
+            bool hotkeyTest = args.Contains("--hotkey-test", StringComparer.OrdinalIgnoreCase);
+            bool diagnostic = renderTest || idleTest || hotkeyTest;
+            bool showOnStart = renderTest || args.Length == 0 || args.Contains("--show");
+            using (Mutex mutex = new Mutex(false, diagnostic ? @"Local\CodexAccountDock.V3.Diagnostics" : @"Local\CodexAccountDock.V3.SingleInstance"))
             {
-                if (!created)
+                if (!EnterOrActivate(mutex, showOnStart && !diagnostic && !args.Contains("--ensure-tray"))) return;
+                try
                 {
-                    if (!args.Contains("--ensure-tray")) DashboardNative.OpenExisting();
-                    return;
+                    if (!diagnostic) DockLifecycle.Start(showOnStart);
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    UiDiagnostics.Enabled = args.Contains("--paint-test", StringComparer.OrdinalIgnoreCase);
+                    if (UiDiagnostics.Enabled) Application.AddMessageFilter(new DiagnosticMessageFilter());
+                    if (args.Contains("--enable-startup"))
+                    {
+                        using (RegistryKey run = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")) run.SetValue("CodexAccountDock", "\"" + Application.ExecutablePath + "\" --tray");
+                        AccountStore startupStore = new AccountStore();
+                        startupStore.Settings.StartWithWindows = true;
+                        startupStore.Save();
+                    }
+                    Application.Run(new DockContext(showOnStart, renderTest, idleTest, hotkeyTest));
+                    if (!diagnostic) DockLifecycle.Record("loop-ended");
                 }
-
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                bool renderTest = args.Any(delegate(string a) { return string.Equals(a, "--render-test", StringComparison.OrdinalIgnoreCase); });
-                bool idleTest = args.Any(delegate(string a) { return string.Equals(a, "--perf-test", StringComparison.OrdinalIgnoreCase); });
-                bool hotkeyTest = args.Any(delegate(string a) { return string.Equals(a, "--hotkey-test", StringComparison.OrdinalIgnoreCase); });
-                UiDiagnostics.Enabled = args.Any(delegate(string a) { return string.Equals(a, "--paint-test", StringComparison.OrdinalIgnoreCase); });
-                if (UiDiagnostics.Enabled) Application.AddMessageFilter(new DiagnosticMessageFilter());
-                bool showOnStart = renderTest || args.Contains("--show");
-                if (args.Contains("--enable-startup"))
-                {
-                    using (RegistryKey run = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")) run.SetValue("CodexAccountDock", "\"" + Application.ExecutablePath + "\" --tray");
-                    AccountStore startupStore = new AccountStore();
-                    startupStore.Settings.StartWithWindows = true;
-                    startupStore.Save();
-                }
-                Application.Run(new DockContext(showOnStart, renderTest, idleTest, hotkeyTest));
+                finally { mutex.ReleaseMutex(); }
             }
+        }
+
+        private static bool EnterOrActivate(Mutex mutex, bool open)
+        {
+            // The owner takes the mutex before constructing the window. A second
+            // launch can arrive during startup, handle recreation, or shutdown.
+            Stopwatch elapsed = Stopwatch.StartNew();
+            int delay = 0;
+            do
+            {
+                try { if (mutex.WaitOne(delay)) return true; }
+                catch (AbandonedMutexException) { return true; }
+                if (!open || DashboardNative.OpenExisting()) return false;
+                delay = Math.Min(300, delay * 2 + 50);
+            } while (elapsed.ElapsedMilliseconds < 8000);
+
+            DockLifecycle.Record("wake-timeout");
+            MessageBox.Show("CodexDock 正在后台运行，但主界面还没有响应。\n请稍后再试，或从托盘退出后重新打开。", "CodexDock", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+    }
+
+    // Never record account information, exception messages or command line arguments.
+    internal static class DockLifecycle
+    {
+        internal static void Start(bool show)
+        {
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                Record("unhandled " + (e.ExceptionObject == null ? "unknown" : e.ExceptionObject.GetType().Name));
+            };
+            Record(show ? "start-visible" : "start-tray");
+        }
+
+        internal static void Record(string action)
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexDock");
+                Directory.CreateDirectory(dir);
+                string file = Path.Combine(dir, "startup.log");
+                string line;
+                using (Process p = Process.GetCurrentProcess())
+                    line = DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture) + " " + p.Id + " " + action + Environment.NewLine;
+                if (File.Exists(file) && new FileInfo(file).Length >= 64 * 1024) File.WriteAllText(file, line);
+                else File.AppendAllText(file, line);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -995,7 +1044,7 @@ namespace CodexAccountDock
             menu.Items.Add("打开本地数据目录", null, delegate { Process.Start("explorer.exe", PortablePaths.Data); });
             menu.Items.Add("软件设置…",null,delegate {if(!popup.Visible)TogglePopup(Cursor.Position);AppUpdates.Show(popup);});
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出", null, delegate { Exit(); });
+            menu.Items.Add("退出", null, delegate { DockLifecycle.Record("tray-exit"); Exit(); });
             tray.ContextMenuStrip = menu;
             if(!store.IsPreview)AppUpdates.CheckAutomatically(tray);
             if(!store.IsPreview){creditTimer=new System.Windows.Forms.Timer {Interval=30000};creditTimer.Tick+=delegate {CheckCreditReminders();};creditTimer.Start();}
@@ -1081,8 +1130,8 @@ namespace CodexAccountDock
 
         public void TogglePopup(Point anchor)
         {
-            popup.Rebuild();
             popup.ShowNear(anchor);
+            popup.Rebuild();
         }
 
         public void TryImportCurrent(bool notify)
