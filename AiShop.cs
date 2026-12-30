@@ -318,7 +318,7 @@ namespace CodexAccountDock
 
         internal sealed class ShopCanvas:Control
         {
-            private float ContentScale{get{return Math.Max(1f,owner.ClientSize.Height/860f);}}
+            private float ContentScale{get{return Math.Max(1f,Math.Min(owner.ClientSize.Height/860f,owner.ClientSize.Width/320f));}}
             private int LayoutWidth{get{return Math.Max(1,(int)(base.Width/ContentScale));}}
             private int LayoutHeight{get{return Math.Max(1,(int)(base.Height/ContentScale));}}
             private Rectangle LayoutRectangle{get{return new Rectangle(0,0,LayoutWidth,LayoutHeight);}}
@@ -334,7 +334,7 @@ namespace CodexAccountDock
             protected override void OnPaintBackground(PaintEventArgs e){GlassBackdrop.Draw(e.Graphics,this);}protected override void OnResize(EventArgs e){base.OnResize(e);Clamp();Invalidate();}
             protected override void OnPaint(PaintEventArgs e)
             {
-                Graphics g=e.Graphics;g.ScaleTransform(ContentScale,ContentScale);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;hits.Clear();ThemeLook theme=ThemeVisual.Current;using(var shade=new SolidBrush(Color.FromArgb(ThemeVisual.IsReferenceCustom?0:76,theme.PanelBottom)))g.FillRectangle(shade,LayoutRectangle);int top=Header(g,theme);viewport=new Rectangle(12,top+9,Math.Max(1,LayoutWidth-24),Math.Max(1,LayoutHeight-top-61));Cards(g,theme);Status(g,theme);
+                Graphics g=e.Graphics;g.ScaleTransform(ContentScale,ContentScale);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;hits.Clear();ThemeLook theme=ThemeVisual.Current;using(var shade=new SolidBrush(Color.FromArgb(ThemeVisual.IsReferenceCustom?0:76,theme.PanelBottom)))g.FillRectangle(shade,LayoutRectangle);int top=Header(g,theme);viewport=new Rectangle(12,top+9,Math.Max(1,LayoutWidth-24),Math.Max(1,LayoutHeight-top-67));Cards(g,theme);Status(g,theme);
             }
             private int Header(Graphics g,ThemeLook theme)
             {
@@ -362,24 +362,43 @@ namespace CodexAccountDock
             }
             private void Cards(Graphics g,ThemeLook theme)
             {
-                GraphicsState saved=g.Save();g.SetClip(viewport);
+                GraphicsState saved=g.Save();g.SetClip(viewport,CombineMode.Intersect);
                 if(items.Count==0){Label(g,"还没有商品内容",26,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2-65,viewport.Width-40,42),true,Color.White,true,false);Label(g,"点击“手动刷新”，读取店铺最新商品、价格和库存。",17,new Rectangle(viewport.X+22,viewport.Y+viewport.Height/2-16,viewport.Width-44,68),false,Color.White,true,true);Label(g,"需要购买时会打开真实商品页",14,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2+55,viewport.Width-40,30),false,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true,false);totalHeight=0;scroll=0;g.Restore(saved);return;}
-                bool narrow=LayoutWidth<640;int collapsed=narrow?166:142,expanded=narrow?302:270;
+                bool narrow=LayoutWidth<640;int collapsed=narrow?145:107,expanded=collapsed;
+                var active=items.FirstOrDefault(i=>i.Id==expandedId);
+                if(active!=null)expanded+=53+Math.Max(26,AppTypography.FeedLines(g,active.Summary,narrow?16:17,new Rectangle(0,0,viewport.Width-36,104),26,4,Color.White,true));
                 totalHeight=items.Sum(item=>item.Id==expandedId?expanded:collapsed)+(items.Count-1)*10;
                 Clamp();
                 int y=viewport.Y-scroll;
-                foreach(var item in items){bool open=item.Id==expandedId;int height=open?expanded:collapsed;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);if(card.Bottom>=viewport.Top&&card.Top<=viewport.Bottom)Card(g,card,item,open,theme,narrow);y+=height+10;}
+                foreach(var item in items){bool open=item.Id==expandedId;int height=open?expanded:collapsed;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);if(card.Bottom>viewport.Top+15 && card.Top<viewport.Bottom-15)Card(g,card,item,open,theme,narrow);y+=height+10;}
                 g.Restore(saved);ScrollBar(g,theme);
             }
             private void Card(Graphics g,Rectangle card,ShopItem item,bool open,ThemeLook theme,bool narrow)
             {
-                using(var path=GraphicsExtensions.CreateRoundedPath(card,22))using(var fill=new LinearGradientBrush(card,Color.FromArgb(205,theme.PanelTop),Color.FromArgb(224,theme.PanelBottom),90f))using(var rim=new Pen(Color.FromArgb(225,theme.Rim),1.4f)){g.FillPath(fill,path);g.DrawPath(rim,path);}using(var dot=new SolidBrush(item.StockCount==0?Color.FromArgb(240,146,150):theme.Accent))g.FillEllipse(dot,card.X+17,card.Y+23,11,11);
-                Rectangle toggle=new Rectangle(card.Right-53,card.Y+10,38,36);AddHit("toggle",item.Id,new Rectangle(card.X+30,card.Y+6,Math.Max(1,card.Width-84),narrow?82:70));Label(g,item.Name,narrow?18:21,new Rectangle(card.X+39,card.Y+9,Math.Max(1,card.Width-99),narrow?55:53),true,Color.White,false,true);Label(g,open?"⌃":"⌄",25,toggle,true,Color.White,true,false);AddHit("toggle",item.Id,toggle);
-                if(narrow){Pill(g,new Rectangle(card.X+18,card.Y+70,106,28),item.Category,theme);Label(g,item.PriceText,22,new Rectangle(card.X+134,card.Y+67,Math.Max(1,card.Width-150),34),true,Color.White,false,false);Label(g,item.StockText,15,new Rectangle(card.X+19,card.Y+111,125,34),true,item.StockCount==0?Color.FromArgb(255,195,198):ThemeVisual.Blend(theme.Accent,Color.White,.5f),false,false);Rectangle buy=new Rectangle(card.Right-133,card.Y+107,116,39);Button(g,buy,"查看商品 ↗","",theme);AddHit("open",item.Id,buy);}
-                else{Pill(g,new Rectangle(card.X+42,card.Y+72,150,30),item.Category,theme);Label(g,item.PriceText,24,new Rectangle(card.X+210,card.Y+66,120,42),true,Color.White,false,false);Label(g,item.StockText,16,new Rectangle(card.X+336,card.Y+69,Math.Max(80,card.Width-490),38),true,item.StockCount==0?Color.FromArgb(255,195,198):ThemeVisual.Blend(theme.Accent,Color.White,.5f),false,false);Rectangle buy=new Rectangle(card.Right-151,card.Y+65,132,42);Button(g,buy,"查看商品 ↗","",theme);AddHit("open",item.Id,buy);}
-                if(!open)return;int divider=narrow?card.Y+159:card.Y+125;using(var pen=new Pen(Color.FromArgb(125,theme.Rim),1))g.DrawLine(pen,card.X+20,divider,card.Right-20,divider);Label(g,"商品简介",18,new Rectangle(card.X+24,divider+11,120,30),true,Color.White,false,false);Label(g,item.Summary,narrow?16:18,new Rectangle(card.X+25,divider+45,card.Width-50,card.Bottom-divider-58),false,Color.White,false,true);
+                AppTypography.FeedCard(g,card,theme,open);
+                int x=card.X+18,y=card.Y;
+                Color accent=ThemeVisual.Blend(theme.Accent,Color.White,.58f);
+                var toggle=new Rectangle(card.Right-48,y+10,32,32);
+                AddHit("toggle",item.Id,new Rectangle(x,y+4,card.Width-74,50));
+                AppTypography.FeedLines(g,item.Name,narrow?18:20,new Rectangle(x,y+3,card.Width-78,50),24,2,Color.White);
+                AppTypography.FeedToggle(g,toggle,theme,open);
+                AddHit("toggle",item.Id,toggle);
+                int line=y+(narrow?95:57);
+                int buyWidth=narrow?116:128;
+                Rectangle buy=new Rectangle(card.Right-buyWidth-16,line,buyWidth,36);
+                int stockX=narrow?x:buy.X-116;
+                AppTypography.FeedTag(g,new Rectangle(stockX,line+4,100,28),item.StockText,item.StockCount==0?Color.FromArgb(255,199,202):accent);
+                int priceY=narrow?y+52:line;
+                int priceX=narrow?x:card.X+180;
+                Label(g,item.PriceText,narrow?22:24,new Rectangle(priceX,priceY,narrow?card.Width-166:stockX-priceX-8,36),true,accent,false,false);
+                AppTypography.FeedTag(g,new Rectangle(narrow?card.Right-146:x,priceY+4,narrow?130:144,28),item.Category,Color.White);
+                Button(g,buy,"查看商品 ↗","",theme);AddHit("open",item.Id,buy);
+                if(!open)return;
+                int divider=buy.Bottom+12;
+                using(var pen=new Pen(Color.FromArgb(98,theme.Rim),1))g.DrawLine(pen,x,divider,card.Right-18,divider);
+                Label(g,"商品简介",17,new Rectangle(x,divider+7,140,28),true,accent,false,false);
+                AppTypography.FeedLines(g,item.Summary,narrow?16:17,new Rectangle(x,divider+39,card.Width-36,card.Bottom-divider-55),26,4,Color.White);
             }
-            private void Pill(Graphics g,Rectangle box,string text,ThemeLook theme){Glass(g,box,14,Color.FromArgb(190,theme.ButtonBottom),theme.Rim);Label(g,text,15,box,true,Color.White,true,false);}
             private void Status(Graphics g,ThemeLook theme){Rectangle bar=new Rectangle(12,LayoutHeight-48,Math.Max(1,LayoutWidth-24),36);Glass(g,bar,16,Color.FromArgb(192,theme.PanelBottom),theme.Rim);string display=LayoutWidth<380?status.Replace(" · 仅手动刷新",""):status;Label(g,display,LayoutWidth<380?14:16,new Rectangle(bar.X+13,bar.Y,Math.Max(1,bar.Width-26),bar.Height),true,Color.White,false,false);}
             private void ScrollBar(Graphics g,ThemeLook theme){int max=Math.Max(0,totalHeight-viewport.Height);if(max<=0)return;int h=Math.Max(30,viewport.Height*viewport.Height/Math.Max(viewport.Height,totalHeight)),y=viewport.Y+(viewport.Height-h)*scroll/max;using(var brush=new SolidBrush(Color.FromArgb(170,theme.Accent)))using(var path=GraphicsExtensions.CreateRoundedPath(new Rectangle(viewport.Right-6,y,4,h),2))g.FillPath(brush,path);}
             private void Clamp(){int max=Math.Max(0,totalHeight-Math.Max(1,viewport.Height));scroll=Math.Max(0,Math.Min(scroll,max));}
@@ -387,14 +406,14 @@ namespace CodexAccountDock
             {
                 int previous=scroll;
                 scroll=value;Clamp();
-                if(previous!=scroll)Invalidate();
+                if(previous!=scroll)Invalidate(Rectangle.Ceiling(new RectangleF(0,viewport.Y*ContentScale-2,Width,viewport.Height*ContentScale+4)));
             }
             internal void CheckBottomCollapse()
             {
                 string original=expandedId,last=items.Last().Id;
                 expandedId=last;Refresh();SetScroll(int.MaxValue);Update();
                 expandedId=null;Refresh();
-                int top=viewport.Bottom-(LayoutWidth<640?166:142);
+                int top=viewport.Bottom-(LayoutWidth<640?145:107);
                 if(!hits.Any(h=>h.Kind=="toggle" && h.Id==last && h.Box.Y==top+10))
                     throw new Exception("Last card hit misplaced after collapse");
                 int invalidations=0;
@@ -408,7 +427,7 @@ namespace CodexAccountDock
                 }
                 finally{Invalidated-=count;expandedId=original;SetScroll(0);Refresh();}
             }
-            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scroll-(e.Delta>0?95:-95));}
+            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scroll-(int)Math.Round(e.Delta*(LayoutWidth<640?155:117)/120.0));}
             protected override bool IsInputKey(Keys keyData)
             {Keys key=keyData&Keys.KeyCode;return key==Keys.PageDown||key==Keys.PageUp||key==Keys.Home||key==Keys.End||base.IsInputKey(keyData);}
             protected override void OnKeyDown(KeyEventArgs e)

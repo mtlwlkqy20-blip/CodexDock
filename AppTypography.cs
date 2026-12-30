@@ -53,6 +53,82 @@ namespace CodexAccountDock
                 finally{g.Restore(saved);}
             }
         }
+        // Shared feed typography. Measure in logical units, keeping Latin words together.
+        internal static int FeedLines(Graphics g,string text,int size,Rectangle box,int pitch,int limit,Color ink,bool measureOnly=false)
+        {
+            if(box.Width<4 || box.Height<4)return 0;
+            text=(text??"").Replace('\r',' ').Replace('\n',' ').Trim();
+            var lines=new List<string>();
+            using(var cn=new Font(ChineseFamily,size,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var latin=new Font(LatinFamily,size,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone()){
+                fmt.FormatFlags|=StringFormatFlags.NoWrap|StringFormatFlags.MeasureTrailingSpaces;
+                int[] cuts=System.Globalization.StringInfo.ParseCombiningCharacters(text);
+                int start=0;
+                while(start<cuts.Length && lines.Count<limit){
+                    int lo=start,hi=Math.Min(cuts.Length,start+box.Width);
+                    while(lo<hi){
+                        int mid=(lo+hi+1)/2;
+                        int end=mid==cuts.Length?text.Length:cuts[mid];
+                        if(Measure(g,text.Substring(cuts[start],end-cuts[start]),cn,latin,fmt)<=box.Width-3)lo=mid;
+                        else hi=mid-1;
+                    }
+                    int next=Math.Max(start+1,lo);
+                    if(next<cuts.Length){
+                        int split=next;
+                        while(split>start && FeedWord(text[cuts[split]]) && FeedWord(text[cuts[split-1]]))split--;
+                        if(split>start)next=split;
+                        if(next>start+1 && "，。！？、；：）】".IndexOf(text[cuts[next]])>=0){
+                            int prior=next-1;
+                            while(prior>start && FeedWord(text[cuts[prior]]) && FeedWord(text[cuts[prior-1]]))prior--;
+                            if(prior>start)next=prior;
+                        }
+                        // Avoid a last line with a single trailing Chinese character.
+                        if(limit==2 && lines.Count==0 && cuts.Length-next==1 && next>start+3 &&
+                            IsChinese(text[cuts[next]]) && IsChinese(text[cuts[next-1]]) && IsChinese(text[cuts[next-2]]))next-=2;
+                    }
+                    int stop=next==cuts.Length?text.Length:cuts[next];
+                    string line=text.Substring(cuts[start],stop-cuts[start]).TrimEnd();
+                    start=next;
+                    while(start<cuts.Length && Char.IsWhiteSpace(text[cuts[start]]))start++;
+                    lines.Add(line+(lines.Count==limit-1 && start<cuts.Length?"…":""));
+                }
+            }
+            if(measureOnly)return lines.Count*pitch;
+            int top=box.Y+(box.Height-lines.Count*pitch)/2;
+            foreach(var line in lines){
+                Draw(g,line,size,FontStyle.Bold,new Rectangle(box.X,top,box.Width,pitch),ink,StringAlignment.Near,true);
+                top+=pitch;
+            }
+            return lines.Count*pitch;
+        }
+        private static bool FeedWord(char c){return c<128 && (Char.IsLetterOrDigit(c) || c=='-' || c=='_' || c=='.' || c=='+');}
+        internal static void FeedCard(Graphics g,Rectangle box,ThemeLook theme,bool open)
+        {
+            using(var path=GraphicsExtensions.CreateRoundedPath(box,18))
+            using(var fill=new LinearGradientBrush(box,Color.FromArgb(open?227:214,theme.PanelTop),Color.FromArgb(237,theme.PanelBottom),90f))
+            using(var rim=new Pen(Color.FromArgb(open?230:136,open?theme.Accent:theme.Rim),open?1.5f:1f)){
+                g.FillPath(fill,path);g.DrawPath(rim,path);
+            }
+        }
+        internal static void FeedToggle(Graphics g,Rectangle box,ThemeLook theme,bool open)
+        {
+            using(var brush=new SolidBrush(open?Color.FromArgb(120,theme.Accent):Color.FromArgb(28,Color.White)))
+            using(var rim=new Pen(Color.FromArgb(open?216:112,theme.Rim),1))
+            using(var pen=new Pen(Color.White,2)){
+                g.FillEllipse(brush,box);g.DrawEllipse(rim,box);
+                int x=box.Left+box.Width/2,y=box.Top+box.Height/2,d=open?-1:1;
+                pen.StartCap=pen.EndCap=LineCap.Round;pen.LineJoin=LineJoin.Round;
+                g.DrawLines(pen,new[]{new Point(x-5,y-2*d),new Point(x,y+3*d),new Point(x+5,y-2*d)});
+            }
+        }
+        internal static void FeedTag(Graphics g,Rectangle box,string text,Color color)
+        {
+            using(var path=GraphicsExtensions.CreateRoundedPath(box,box.Height/2))
+            using(var brush=new SolidBrush(Color.FromArgb(30,color)))g.FillPath(brush,path);
+            Draw(g,text,15,FontStyle.Bold,box,color,StringAlignment.Center,true);
+        }
+
         internal const string EmojiFamily = "Segoe UI Emoji";
         // Return UTF-16 ranges so RichEdit and the single-line preview use the same glyphs.
         internal static IEnumerable<KeyValuePair<int,int>> EmojiRanges(string text)

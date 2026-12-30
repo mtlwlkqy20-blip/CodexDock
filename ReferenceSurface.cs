@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -1083,7 +1083,7 @@ namespace CodexAccountDock
                 string caption=countdown=="已到恢复时间 · 请刷新"?"已到时间 · 请刷新":
                     countdown=="周期时间待官方更新"?"恢复时间待更新":countdown;
                 var captionBox=new RectangleF(left+19,center,bar.Left-left-29,28);
-                MText(g,owner.ReferenceDetailed?caption:ResetClock(meter.Item3),18,captionBox,white);
+                MText(g,owner.ReferenceDetailed?caption:ResetClock(meter.Item3).Replace("月","-").Replace("日",""),18,captionBox,white);
                 resetTips.Add(Tuple.Create(new RectangleF(left*ReferenceFactor,top*ReferenceFactor,(w-44)*ReferenceFactor,pitch*ReferenceFactor),meter.Item1+"："+(owner.ReferenceDetailed?countdown:ResetClock(meter.Item3))));
                 MLine(g,left,top+pitch,x+w-22,top+pitch);
             }

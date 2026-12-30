@@ -468,6 +468,13 @@ namespace CodexAccountDock
                         Assert(test.DiagnosticScrollPaints>beforePaints && test.DiagnosticLastRepaintScrollOffset==test.DiagnosticScrollOffset,scrollPath+" deferred repaint uses final geometry");
                     }
                     test.Size=new Size(500,620);test.Refresh();Application.DoEvents();
+                    test.DiagnosticNativeScroll(true);Application.DoEvents();Application.DoEvents();
+                    int burstStart=test.DiagnosticScrollPaints;
+                    for(int tick=0;tick<8;tick++)test.DiagnosticMouseWheelDown();
+                    Application.DoEvents();Application.DoEvents();
+                    Assert(test.DiagnosticScrollOffset>0 && test.DiagnosticScrollPaints==burstStart+1 &&
+                        test.DiagnosticLastRepaintScrollOffset==test.DiagnosticScrollOffset,"wheel burst paints final viewport once");
+                    test.DiagnosticNativeScroll(true);Application.DoEvents();
                     int scrollPaints=test.DiagnosticScrollPaints;
                     test.DiagnosticNativeScroll(false);Application.DoEvents();
                     Assert(test.DiagnosticScrollOffset>0 && test.DiagnosticScrollPaints>scrollPaints,"native scroll invalidates background and children");
@@ -755,6 +762,7 @@ namespace CodexAccountDock
             private bool normalizingInterval;
             private Bitmap backdrop;
             private string backdropKey;
+            internal string FrameKey {get{return ClientSize+"|"+ThemeSelection.Current+"|"+AppearanceOptions.Brightness+"|"+DynamicBackground.FrameVersion+"|"+ThemeVisual.Current.PanelTop.ToArgb()+"|"+ThemeVisual.Current.PanelBottom.ToArgb();}}
             private float PlanScale{get{return Math.Max(1f,Math.Min(ClientSize.Height/860f,(ClientSize.Width-Padding.Horizontal-SystemInformation.VerticalScrollBarWidth)/450f));}}
             private bool scalingPlan;private float appliedPlanScale=1;
             private readonly Dictionary<Control,Rectangle> basePlanBounds=new Dictionary<Control,Rectangle>();
@@ -1633,7 +1641,7 @@ namespace CodexAccountDock
             {
                 Size size=ClientSize;
                 if(size.Width<4 || size.Height<4)return;
-                string key=size+"|"+ThemeSelection.Current+"|"+AppearanceOptions.Brightness+"|"+DynamicBackground.FrameVersion;
+                string key=FrameKey;
                 if(backdrop==null || backdropKey!=key)
                 {
                     if(backdrop!=null)backdrop.Dispose();
@@ -1713,8 +1721,42 @@ namespace CodexAccountDock
             protected override void OnPaint(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
         }
 
-        private class PlanGlassPanel : Panel, IPlanBackdropLayer, IPlanBackdropReplay
+        private class PlanGlassPanel : Panel, IPlanBackdropLayer, IPlanBackdropReplay, IPlanScrollFrame
         {
+            // The fixed glass is shared by all descendants, never the text or the moving controls.
+            private Bitmap glassFrame;
+            private Rectangle frameBounds;
+            private string frameKey;
+            bool IPlanScrollFrame.IsScrollSurface {get{return AutoScroll;}}
+            bool IPlanScrollFrame.DrawScrollFrame(Graphics g,Control root)
+            {
+                var window=root as PlanWindow;
+                if(window==null || ClientSize.Width<4 || ClientSize.Height<4)return false;
+                var bounds=new Rectangle(PlanVisualPainting.RootOrigin(this,root),ClientSize);
+                string key=window.FrameKey+"|"+AppearanceOptions.GlassAlpha(Alpha);
+                if(glassFrame==null || frameBounds!=bounds || frameKey!=key){
+                    if(glassFrame!=null)glassFrame.Dispose();
+                    glassFrame=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using(var canvas=Graphics.FromImage(glassFrame)){
+                        window.PaintBackdropFrame(canvas,bounds.Location);
+                        PaintLayer(canvas,new Rectangle(Point.Empty,bounds.Size),false);
+                    }
+                    frameKey=key;frameBounds=bounds;
+                }
+                g.DrawImageUnscaled(glassFrame,bounds.Location);
+                return true;
+            }
+            protected override void Dispose(bool disposing){
+                if(disposing && glassFrame!=null){glassFrame.Dispose();glassFrame=null;}
+                base.Dispose(disposing);
+            }
+            protected override CreateParams CreateParams {
+                get {
+                    var cp=base.CreateParams;
+                    if(AutoScroll)cp.ExStyle|=0x02000000; // WS_EX_COMPOSITED, only on the scroll viewport
+                    return cp;
+                }
+            }
             internal int ScrollRepaints;
             internal int LastRepaintScrollOffset;
             private bool scrollRepaintQueued;
@@ -1748,20 +1790,40 @@ namespace CodexAccountDock
                 base.OnScroll(e);
                 QueueScrollRepaint();
             }
+            private int wheelTarget=-1;
+            private bool wheelQueued;
             protected override void OnMouseWheel(MouseEventArgs e)
             {
-                base.OnMouseWheel(e);
-                QueueScrollRepaint();
+                if(!AutoScroll || !VerticalScroll.Visible || !IsHandleCreated){
+                    base.OnMouseWheel(e);
+                    return;
+                }
+                var handled=e as HandledMouseEventArgs;
+                if(handled!=null)handled.Handled=true;
+                // Accumulate wheel deltas until the next UI dispatch, preserving reversals.
+                int start=wheelTarget<0?ScrollY:wheelTarget;
+                wheelTarget=Math.Max(0,Math.Min(MaximumScrollY,start-e.Delta));
+                if(wheelQueued)return;
+                wheelQueued=true;
+                BeginInvoke((MethodInvoker)delegate {
+                    wheelQueued=false;
+                    int target=wheelTarget;
+                    wheelTarget=-1;
+                    if(IsDisposed || Disposing || !IsHandleCreated || target<0 || target==ScrollY)return;
+                    SetScrollY(target);
+                    QueueScrollRepaint();
+                });
             }
             protected override void WndProc(ref Message m)
             {
                 int message=m.Msg;
+                if(message==WmVScroll)wheelTarget=-1;
                 base.WndProc(ref m);
                 // WM_VSCROLL can finish moving native child windows after the
                 // Scroll event. Queueing here coalesces line/page/thumb paths
                 // into a repaint at the final AutoScrollPosition.
                 if(message==WmVScroll)QueueScrollRepaint();
-                if(message==0x85 || message==0x133 || message==WmVScroll || message==0xA0 || message==0xF)PaintScrollChrome(IntPtr.Zero);
+                if(message==0x85 || message==0xF)PaintScrollChrome(IntPtr.Zero);
                 if(message==0x317)PaintScrollChrome(m.WParam);
             }
             [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr h);
@@ -1791,7 +1853,7 @@ namespace CodexAccountDock
             }
             private void QueueScrollRepaint()
             {
-                if(IsDisposed || Disposing)return;
+                if(!AutoScroll || IsDisposed || Disposing)return;
                 if(!IsHandleCreated){Invalidate(true);return;}
                 if(scrollRepaintQueued)return;
                 scrollRepaintQueued=true;
@@ -1804,7 +1866,6 @@ namespace CodexAccountDock
                         ScrollRepaints++;
                         LastRepaintScrollOffset=ScrollY;
                         Invalidate(true);
-                        Update();
                     });
                 }
                 catch(InvalidOperationException){scrollRepaintQueued=false;}
@@ -1826,7 +1887,7 @@ namespace CodexAccountDock
             }
             private void PaintLayer(Graphics graphics,Rectangle bounds,bool decorations)
             {
-                if (bounds.Width < 4 || bounds.Height < 4) return;
+                if ((!Surface && (!decorations || (!Border && !Divider))) || bounds.Width < 4 || bounds.Height < 4) return;
                 ThemeLook look = ThemeVisual.Current;
                 Rectangle box = new Rectangle(bounds.X+1,bounds.Y+1,bounds.Width-3,bounds.Height-3);
                 using (System.Drawing.Drawing2D.GraphicsPath path = GraphicsExtensions.CreateRoundedPath(box, Math.Min(18, Math.Max(6, box.Height / 3))))

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,6 +18,13 @@ namespace CodexAccountDock
         internal string Summary="",Note="",SourceUrl="",CheckedAt="";
         internal bool Stale,HasAnnouncement,WindowExpired;
         internal bool Ready,IsInferred;
+        internal string Channel="状态未知",Collected="";
+        internal readonly List<HistoryItem> History=new List<HistoryItem>();
+        internal sealed class HistoryItem
+        {
+            internal string Title,Url,Stamp,Observation,Id;
+            internal DateTimeOffset Sort;
+        }
         internal string WindowLabel="",EventTitle="",WindowEndsAt="",EventUpdatedAt="",FetchedAt="";
     }
 
@@ -56,12 +63,27 @@ namespace CodexAccountDock
                 result.CheckedAt=checkedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz",CultureInfo.InvariantCulture);
                 result.Stale|=checkedAt<now.AddHours(-24);
             }
+            var monitor=JsonUtil.Dict(JsonUtil.Value(data,"monitor"));
+            string status=JsonUtil.Text(monitor,"status");
+            result.Collected=Clean(JsonUtil.Text(monitor,"lastCollectedAt"),80);
+            DateTimeOffset collected;
+            if(DateTimeOffset.TryParse(result.Collected,CultureInfo.InvariantCulture,DateTimeStyles.None,out collected)){
+                result.Collected=collected.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz");
+                if(collected<now.AddHours(-24))result.Stale=true;
+            }else result.Collected="";
+            result.Channel=result.Stale?"数据过期":JsonUtil.Value(data,"outage")!=null?"渠道异常":
+                status=="healthy"?"监测正常":status==""?"状态未知":"监测异常";
             var candidates=new List<Candidate>();int scanned=0;
             foreach(object value in events)
             {
                 if(++scanned>500)break;
                 var item=JsonUtil.Dict(value);
-                if(item==null || JsonUtil.Text(item,"status")!="announced")continue;
+                if(item==null)continue;
+                if(JsonUtil.Text(item,"status")=="confirmed"){
+                    AddHistory(result,item,now);
+                    continue;
+                }
+                if(JsonUtil.Text(item,"status")!="announced")continue;
                 var schedule=JsonUtil.Dict(JsonUtil.Value(item,"schedule"));
                 var estimate=JsonUtil.Dict(JsonUtil.Value(item,"estimate"));
                 DateTimeOffset end,updated;
@@ -71,6 +93,8 @@ namespace CodexAccountDock
                 DateTimeOffset.TryParse(stamp,CultureInfo.InvariantCulture,DateTimeStyles.None,out updated);
                 candidates.Add(new Candidate {Event=item,Updated=updated,End=DateTimeOffset.TryParse(through,CultureInfo.InvariantCulture,DateTimeStyles.None,out end)?(DateTimeOffset?)end:null});
             }
+            result.History.Sort((a,b)=>b.Sort.CompareTo(a.Sort));
+            if(result.History.Count>5)result.History.RemoveRange(5,result.History.Count-5);
             Candidate current=candidates.Where(item=>!item.End.HasValue || item.End.Value>=now).OrderByDescending(item=>item.Updated).FirstOrDefault();
             if(current==null)return result;
             var selected=current.Event;
@@ -94,6 +118,44 @@ namespace CodexAccountDock
                     if(IsSafeSource(link)){result.SourceUrl=link;break;}
                 }
             return result;
+        }
+
+        private static void AddHistory(ResetForecast result,Dictionary<string,object> item,DateTimeOffset now)
+        {
+            string type=JsonUtil.Text(item,"type");
+            if(type!="direct_reset" && type!="reset_credit")return;
+            var presentation=JsonUtil.Dict(JsonUtil.Value(item,"presentation"));
+            var receipt=JsonUtil.Dict(JsonUtil.Value(presentation,"receipt"));
+            var observed=JsonUtil.Dict(JsonUtil.Value(receipt,"observed"));
+            DateTimeOffset stamp,from,to;
+            string qualifier="核实",observation="";
+            bool verified=DateTimeOffset.TryParse(JsonUtil.Text(receipt,"verifiedAt"),CultureInfo.InvariantCulture,DateTimeStyles.None,out stamp);
+            if(!verified && !DateTimeOffset.TryParse(JsonUtil.Text(item,"confirmedAt"),CultureInfo.InvariantCulture,DateTimeStyles.None,out stamp)){
+                string day=JsonUtil.Text(item,"occurredOn");
+                if(!DateTimeOffset.TryParseExact(day+" +08:00","yyyy-MM-dd zzz",CultureInfo.InvariantCulture,DateTimeStyles.None,out stamp))return;
+                qualifier="日期";
+            }
+            if(stamp>now)return;
+            if(DateTimeOffset.TryParse(JsonUtil.Text(observed,"from"),CultureInfo.InvariantCulture,DateTimeStyles.None,out from)
+                && DateTimeOffset.TryParse(JsonUtil.Text(observed,"through"),CultureInfo.InvariantCulture,DateTimeStyles.None,out to)
+                && from<=to && to<=now && from.LocalDateTime.Date==to.LocalDateTime.Date)
+                {
+                    bool single=from.LocalDateTime.ToString("HH:mm")==to.LocalDateTime.ToString("HH:mm");
+                    observation=(single?"观测时间  ":"观测时段  ")+from.ToLocalTime().ToString("MM-dd HH:mm")+(single?"":"–"+to.ToLocalTime().ToString("HH:mm"));
+                }
+            string title=Clean(JsonUtil.Text(item,"title"),160);
+            if(title=="")title=type=="reset_credit"?"重置卡发放":"额度重置";
+            string id=Clean(JsonUtil.Text(item,"id"),160);
+            if(id=="")id=type+stamp.ToString("o")+title;
+            if(result.History.Any(x=>x.Id==id))return;
+            string url="";
+            var posts=JsonUtil.Value(item,"posts") as IEnumerable;
+            if(posts!=null)foreach(var post in posts){
+                string link=Clean(JsonUtil.Text(JsonUtil.Dict(post),"url"),2048);
+                if(IsSafeSource(link)){url=link;break;}
+            }
+            result.History.Add(new ResetForecast.HistoryItem {Id=id,Sort=stamp,Title=title,Url=url,Observation=observation,
+                Stamp=qualifier=="日期"?stamp.ToString("yyyy-MM-dd")+"（北京时间）":stamp.ToLocalTime().ToString("MM-dd HH:mm")+" "+qualifier});
         }
 
         internal static bool IsSafeSource(string value)

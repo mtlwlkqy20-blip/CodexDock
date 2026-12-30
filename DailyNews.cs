@@ -123,6 +123,13 @@ namespace CodexAccountDock
                         test.Canvas.SetDiagnosticState("全部","",true);test.Update();
                         if(test.Canvas.DiagnosticVisibleCount()!=40 || test.RefreshCount!=1)throw new Exception("All must be the same local union");
                         SaveShot(test,"daily-responsive.png");
+                        test.Size=new Size(720,860);
+                        foreach(string style in new[]{"heritage","spring","summer","autumn","winter","custom"}){
+                            ThemeSelection.Select(style,false);test.RefreshGlass();test.Canvas.SetDiagnosticState("全部","",true);
+                            test.Update();Application.DoEvents();
+                            if(!test.Canvas.AllHitsInside())throw new Exception("Theme hit bounds "+style);
+                            SaveShot(test,"daily-theme-"+style+".png");
+                        }
                         var retained=new NewsSession();int retentionFetches=0;
                         Func<CancellationToken,Task<List<NewsItem>>> retainSource=delegate(CancellationToken token){retentionFetches++;return Task.FromResult(BuildFakeItems(18));};
                         using(var first=new NewsWindow(retainSource,retained))
@@ -333,7 +340,7 @@ namespace CodexAccountDock
 
         internal sealed class NewsCanvas : Control
         {
-            private float ContentScale{get{return Math.Max(1f,owner.ClientSize.Height/860f);}}
+            private float ContentScale{get{return Math.Max(1f,Math.Min(owner.ClientSize.Height/860f,owner.ClientSize.Width/320f));}}
             private int LayoutWidth{get{return Math.Max(1,(int)(base.Width/ContentScale));}}
             private int LayoutHeight{get{return Math.Max(1,(int)(base.Height/ContentScale));}}
             private Rectangle LayoutRectangle{get{return new Rectangle(0,0,LayoutWidth,LayoutHeight);}}
@@ -433,7 +440,7 @@ namespace CodexAccountDock
                 ThemeLook theme=ThemeVisual.Current;
                 using(var shade=new SolidBrush(Color.FromArgb(ThemeVisual.IsReferenceCustom?0:78,theme.PanelBottom)))g.FillRectangle(shade,LayoutRectangle);
                 DrawHeader(g,theme);int tabBottom=DrawTabs(g,theme);
-                viewport=new Rectangle(12,tabBottom+10,Math.Max(1,LayoutWidth-24),Math.Max(1,LayoutHeight-tabBottom-62));
+                viewport=new Rectangle(12,tabBottom+10,Math.Max(1,LayoutWidth-24),Math.Max(1,LayoutHeight-tabBottom-68));
                 DrawCards(g,theme);DrawStatus(g,theme);
             }
 
@@ -470,7 +477,7 @@ namespace CodexAccountDock
 
             private void DrawCards(Graphics g,ThemeLook theme)
             {
-                List<NewsItem> view=Filtered();GraphicsState saved=g.Save();g.SetClip(viewport);
+                List<NewsItem> view=Filtered();GraphicsState saved=g.Save();g.SetClip(viewport,CombineMode.Intersect);
                 if(view.Count==0)
                 {
                     string main=items.Count==0?"还没有日报内容":"没有符合条件的内容";
@@ -480,7 +487,10 @@ namespace CodexAccountDock
                     DrawLabel(g,"不会自动联网 · 不写本地新闻库",14,new Rectangle(viewport.X+20,viewport.Y+viewport.Height/2+42,viewport.Width-40,34),false,ThemeVisual.Blend(theme.Accent,Color.White,.55f),true);
                     totalContentHeight=0;scrollY=0;g.Restore(saved);return;
                 }
-                const int collapsed=112,expandedHeight=320,cardGap=10;
+                const int collapsed=98,cardGap=10;
+                int expandedHeight=collapsed;
+                var active=view.FirstOrDefault(i=>i.Id==expandedId);
+                if(active!=null)expandedHeight=152+(IsSafeArticleLink(active.OriginalUrl)?46:0)+AppTypography.FeedLines(g,SummaryText(active),viewport.Width<430?16:17,new Rectangle(0,0,viewport.Width-36,104),26,4,Color.White,true);
                 totalContentHeight=view.Sum(item=>item.Id==expandedId?expandedHeight:collapsed)+(view.Count-1)*cardGap;
                 if(restoredScroll>=0){scrollY=restoredScroll;restoredScroll=-1;}
                 ClampScroll();
@@ -488,33 +498,38 @@ namespace CodexAccountDock
                 foreach(NewsItem item in view)
                 {
                     bool expanded=item.Id==expandedId;int height=expanded?expandedHeight:collapsed;Rectangle card=new Rectangle(viewport.X,y,viewport.Width,height);
-                    if(card.Bottom>=viewport.Top && card.Top<=viewport.Bottom)DrawCard(g,card,item,expanded,theme);
+                    if(card.Bottom>viewport.Top+15 && card.Top<viewport.Bottom-15)DrawCard(g,card,item,expanded,theme);
                     y+=height+cardGap;
                 }
                 g.Restore(saved);DrawScrollBar(g,theme);
             }
 
+            private static string SummaryText(NewsItem item){
+                return !string.IsNullOrWhiteSpace(item.Summary)?item.Summary.Trim():IsSafeArticleLink(item.OriginalUrl)?"暂无摘要，可点击“阅读原文”查看。":"暂无摘要。";
+            }
             private void DrawCard(Graphics g,Rectangle card,NewsItem item,bool expanded,ThemeLook theme)
             {
-                using(var path=GraphicsExtensions.CreateRoundedPath(card,22))
-                using(var fill=new LinearGradientBrush(card,Color.FromArgb(205,theme.PanelTop),Color.FromArgb(222,theme.PanelBottom),90f))
-                using(var rim=new Pen(Color.FromArgb(225,theme.Rim),1.4f)){g.FillPath(fill,path);g.DrawPath(rim,path);}
-                using(var dot=new SolidBrush(theme.Accent))g.FillEllipse(dot,card.X+18,card.Y+25,11,11);
-                Rectangle toggle=new Rectangle(card.Right-58,card.Y+13,42,38);
-                AddCardHit("toggle",item.Id,new Rectangle(card.X+30,card.Y+8,Math.Max(1,card.Width-100),95));
-                CardLabel(g,item.Title??"未命名内容",expanded?22:20,new Rectangle(card.X+42,card.Y+12,Math.Max(40,card.Width-110),56),true,Color.White,false,true);
-                CardLabel(g,(item.Source??"网页来源")+"  ·  "+(item.Stamp??""),15,new Rectangle(card.X+42,card.Y+72,Math.Max(40,card.Width-170),26),false,Color.White,false,false);
-                CardLabel(g,expanded?"⌃":"⌄",27,toggle,true,Color.White,true,false);
+                AppTypography.FeedCard(g,card,theme,expanded);
+                bool narrow=card.Width<430;
+                int x=card.X+18,y=card.Y;
+                Color muted=ThemeVisual.Blend(theme.Accent,Color.White,.68f);
+                Rectangle toggle=new Rectangle(card.Right-48,y+13,32,32);
+                AddCardHit("toggle",item.Id,new Rectangle(x,y+6,card.Width-76,84));
+                AppTypography.FeedLines(g,item.Title??"未命名内容",narrow?17:19,new Rectangle(x,y+6,card.Width-78,50),24,2,Color.White);
+                AppTypography.FeedToggle(g,toggle,theme,expanded);
                 AddCardHit("toggle",item.Id,toggle);
-                if(!expanded)
-                {
-                    string label=string.IsNullOrEmpty(item.Category)?"AI 日报":item.Category;
-                    CardLabel(g,label,14,new Rectangle(card.Right-165,card.Y+76,100,25),true,ThemeVisual.Blend(theme.Accent,Color.White,.45f),true,false);return;
-                }
-                using(var pen=new Pen(Color.FromArgb(125,theme.Rim),1))g.DrawLine(pen,card.X+22,card.Y+108,card.Right-22,card.Y+108);
-                CardLabel(g,"内容摘要",18,new Rectangle(card.X+25,card.Y+122,130,30),true,Color.White,false,false);
-                string summary=string.IsNullOrWhiteSpace(item.Summary)?"网页没有提供摘要，可点击“阅读原文”查看。":item.Summary.Trim();
-                CardLabel(g,summary,18,new Rectangle(card.X+26,card.Y+161,card.Width-52,100),false,Color.White,false,true);
+                int tagWidth=narrow?54:72;
+                var tag=new Rectangle(card.Right-tagWidth-16,y+61,tagWidth,25);
+                AppTypography.FeedTag(g,tag,string.IsNullOrEmpty(item.Category)?"日报":item.Category,muted);
+                int stampWidth=narrow?94:124;
+                var stamp=new Rectangle(tag.X-stampWidth-8,tag.Y,stampWidth,25);
+                AppTypography.Draw(g,item.Stamp??"",narrow?14:16,FontStyle.Bold,stamp,muted,StringAlignment.Center,true);
+                AppTypography.Draw(g,item.Source??"网页来源",narrow?14:16,FontStyle.Bold,new Rectangle(x,tag.Y,stamp.X-x-5,25),Color.White,StringAlignment.Near,true);
+                if(!expanded)return;
+                using(var pen=new Pen(Color.FromArgb(98,theme.Rim),1))g.DrawLine(pen,x,y+98,card.Right-18,y+98);
+                CardLabel(g,"内容摘要",17,new Rectangle(x,y+105,130,28),true,muted,false,false);
+                string summary=SummaryText(item);
+                AppTypography.FeedLines(g,summary,narrow?16:17,new Rectangle(x,y+136,card.Width-36,card.Height-152-(IsSafeArticleLink(item.OriginalUrl)?46:0)),26,4,Color.White);
                 bool hasOriginal=IsSafeArticleLink(item.OriginalUrl);
                 if(hasOriginal)
                 {
@@ -553,14 +568,14 @@ namespace CodexAccountDock
             {
                 int previous=scrollY;
                 scrollY=value;ClampScroll();
-                if(previous!=scrollY)Invalidate();
+                if(previous!=scrollY)Invalidate(Rectangle.Ceiling(new RectangleF(0,viewport.Y*ContentScale-2,Width,viewport.Height*ContentScale+4)));
             }
             internal void CheckBottomCollapse()
             {
                 string original=expandedId,last=Filtered().Last().Id;
                 expandedId=last;Refresh();SetScroll(int.MaxValue);Update();
                 expandedId=null;Refresh();
-                int top=viewport.Bottom-112;
+                int top=viewport.Bottom-98;
                 if(!hits.Any(h=>h.Kind=="toggle" && h.Id==last && h.Box.Y==top+13))
                     throw new Exception("Last card hit misplaced after collapse");
                 int invalidations=0;
@@ -573,7 +588,7 @@ namespace CodexAccountDock
                 }
                 finally{Invalidated-=count;expandedId=original;SetScroll(0);Refresh();}
             }
-            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scrollY-(e.Delta>0?95:-95));}
+            protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(e.Delta!=0)SetScroll(scrollY-(int)Math.Round(e.Delta*108/120.0));}
 
             protected override void OnMouseDown(MouseEventArgs e)
             {

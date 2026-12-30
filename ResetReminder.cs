@@ -520,10 +520,16 @@ namespace CodexAccountDock
                 int innerX=view.X+10,innerW=view.Width-20;
                 bool unread=!Forecast.Ready;
                 int currentHeight=unread?(narrow?184:170):(narrow?174:158);
-                int timeHeight=unread?0:(narrow?150:138);
-                int sourceHeight=unread?0:(narrow?184:164);
-                int explainHeight=narrow?112:94;
-                int contentHeight=currentHeight+12+timeHeight+(timeHeight>0?12:0)+sourceHeight+(sourceHeight>0?12:0)+explainHeight+10;
+                int timeHeight=unread || !Forecast.HasAnnouncement?0:(narrow?150:138);
+                bool showSource=ResetFeed.IsSafeSource(Forecast.SourceUrl);
+                int sourceHeight=unread?0:(showSource?158:(narrow || innerW<560?108:84));
+                int count=unread?0:Forecast.History.Count;
+                int rowHeight=narrow?96:68;
+                if(!narrow && count==5 && !Forecast.HasAnnouncement)rowHeight=Math.Max(68,Math.Min(80,(view.Height-256)/5));
+                int historyHeight=count==0?0:52+count*rowHeight;
+                if(!unread && !Forecast.HasAnnouncement)currentHeight=narrow?90:76;
+                int explainHeight=unread || Forecast.HasAnnouncement?(narrow?112:94):0;
+                int contentHeight=(count>0?historyHeight+12:0)+currentHeight+12+timeHeight+(timeHeight>0?12:0)+sourceHeight+(sourceHeight>0 && explainHeight>0?12:0)+explainHeight+8;
                 forecastScrollMax=Math.Max(0,contentHeight-view.Height+12);
                 forecastScroll=Math.Max(0,Math.Min(forecastScrollMax,forecastScroll));
                 int y=view.Y+10-forecastScroll;
@@ -549,14 +555,15 @@ namespace CodexAccountDock
                 else
                 {
                     string title=Forecast.HasAnnouncement?FirstNonEmpty(Forecast.EventTitle,Forecast.Summary,"第三方额度重置消息"):"当前没有待核实的重置预告";
-                    WrappedField(g,title,narrow?17:19,new Rectangle(current.X+16,current.Y+50,current.Width-32,narrow?62:52),true,Color.White);
-                    string qualifier=Forecast.WindowExpired?"该时间窗口已经结束。":Forecast.Stale?"这是旧数据，请刷新后再判断。":Forecast.HasAnnouncement?(Forecast.IsInferred?"时间由公开信息推算，仍需核实。":"这是公开消息，仍需核实。"):"查询成功，目前没有新的待核实预告。";
-                    WrappedField(g,qualifier,16,new Rectangle(current.X+16,current.Bottom-(narrow?55:48),current.Width-32,narrow?44:36),false,stateColor);
+                    if(Forecast.HasAnnouncement)WrappedField(g,title,narrow?17:19,new Rectangle(current.X+16,current.Y+50,current.Width-32,narrow?62:52),true,Color.White);
+                    string qualifier=Forecast.WindowExpired?"该时间窗口已经结束。":Forecast.Stale?"这是旧数据，请刷新后再判断。":Forecast.HasAnnouncement?(Forecast.IsInferred?"时间由公开信息推算，仍需核实。":"这是公开消息，仍需核实。"):"个人额度请在主页刷新。";
+                    WrappedField(g,qualifier,16,new Rectangle(current.X+16,current.Bottom-(narrow?Forecast.HasAnnouncement?55:44:Forecast.HasAnnouncement?48:36),current.Width-32,narrow?44:36),false,stateColor);
                 }
                 y=current.Bottom+12;
 
                 if(!unread)
                 {
+                    if(timeHeight>0){
                     Rectangle timing=new Rectangle(innerX,y,innerW,timeHeight);Glass(g,timing,18,Color.FromArgb(150,theme.PanelTop),theme.Rim);
                     Label(g,"预计时间",20,new Rectangle(timing.X+16,timing.Y+10,timing.Width-32,29),true,Color.White,false);
                     string window=Forecast.HasAnnouncement?FirstNonEmpty(Forecast.WindowLabel,Forecast.Summary,"待核实"):"—";
@@ -564,23 +571,73 @@ namespace CodexAccountDock
                     string windowMeta=Forecast.WindowEndsAt.Length>0?"窗口结束 · "+Forecast.WindowEndsAt:Forecast.HasAnnouncement?(Forecast.IsInferred?"推算时间 · 待核实":"公开时间 · 待核实"):"当前没有可显示的时间窗口";
                     Field(g,windowMeta,16,new Rectangle(timing.X+16,timing.Bottom-39,timing.Width-32,27),false,muted);
                     y=timing.Bottom+12;
+                    }
+                    if(count>0){
+                        var card=new Rectangle(innerX,y,innerW,historyHeight);
+                        Glass(g,card,18,Color.FromArgb(168,theme.PanelTop),theme.Rim);
+                        Label(g,"重置记录",21,new Rectangle(innerX+18,y+9,innerW-144,30),true,Color.White,false);
+                        Label(g,narrow?"最近 "+count+" 条":"核实时间 · 最近 "+count+" 条",16,new Rectangle(card.Right-(narrow?108:184),y+10,narrow?100:176,28),false,muted,true);
+                        for(int i=0;i<count;i++){
+                            var entry=Forecast.History[i];
+                            int line=y+44+i*rowHeight;
+                            int top=line+(narrow?0:(rowHeight-68)/2);
+                            DrawSeparator(g,card,line);
+                            string stamp=entry.Stamp;
+                            bool timed=stamp.EndsWith(" 核实") && stamp.Length>=13;
+                            string date=timed?stamp.Substring(0,5):stamp;
+                            string time=timed?stamp.Substring(6,5):"";
+                            string title=entry.Title.Replace("额度重置已核实部分账户到账","额度重置 · 部分账号已到账").Replace("重置卡已核实部分账户到账","重置卡 · 部分账号已到账");
+                            if(narrow){
+                                Field(g,stamp,16,new Rectangle(innerX+16,top+8,innerW-120,30),true,theme.Accent);
+                                WrappedField(g,title,17,new Rectangle(innerX+16,top+42,innerW-32,entry.Observation==""?46:25),true,Color.White);
+                                if(entry.Observation!="")Field(g,entry.Observation,15,new Rectangle(innerX+16,top+67,innerW-32,23),false,muted);
+                            }else{
+                                if(timed){
+                                    Label(g,date,19,new Rectangle(innerX+9,top+8,78,27),true,Color.White,true);
+                                    Label(g,time,16,new Rectangle(innerX+9,top+34,78,24),true,theme.Accent,true);
+                                }else Field(g,date.Substring(5,5),16,new Rectangle(innerX+16,top+19,74,30),true,Color.White);
+                                using(var pen=new Pen(Color.FromArgb(75,theme.Rim)))g.DrawLine(pen,innerX+94,top+15,innerX+94,top+53);
+                                int x=innerX+112,w=innerW-224;
+                                string detail=entry.Observation.Replace("  "+date+" ","  ");
+                                if(detail=="")Field(g,title,18,new Rectangle(x,top+18,w,32),true,Color.White);
+                                else{
+                                    Field(g,title,18,new Rectangle(x,top+8,w,28),true,Color.White);
+                                    Field(g,detail,15,new Rectangle(x,top+36,w,24),false,muted);
+                                }
+                            }
+                            if(ResetFeed.IsSafeSource(entry.Url))
+                                Button(g,new Rectangle(card.Right-96,top+(narrow?8:19),80,30),"原文 ↗","history"+i,theme);
+                        }
+                        y=card.Bottom+12;
+                    }
 
                     Rectangle source=new Rectangle(innerX,y,innerW,sourceHeight);Glass(g,source,18,Color.FromArgb(138,theme.PanelTop),theme.Rim);
-                    Label(g,"消息来源",20,new Rectangle(source.X+16,source.Y+10,source.Width-32,28),true,Color.White,false);
-                    bool safe=ResetFeed.IsSafeSource(Forecast.SourceUrl);
-                    string host=safe?SourceHost(Forecast.SourceUrl):"未提供可打开的来源";
+                    Label(g,"AIHOT · "+Forecast.Channel,20,new Rectangle(source.X+16,source.Y+10,source.Width-32,28),true,Color.White,false);
+                    bool safe=showSource;
+                    if(safe){
+                    string host=SourceHost(Forecast.SourceUrl);
                     Field(g,host,17,new Rectangle(source.X+16,source.Y+43,source.Width-(safe?154:32),30),true,Color.White);
                     if(safe)Button(g,new Rectangle(source.Right-138,source.Y+42,122,31),"查看来源 ↗","source",theme);
                     DrawSeparator(g,source,source.Y+83);
-                    Field(g,"最近查询 · "+FirstNonEmpty(Forecast.FetchedAt,"未知"),16,new Rectangle(source.X+16,source.Y+91,source.Width-32,28),false,muted);
-                    string sourceTime=FirstNonEmpty(Forecast.EventUpdatedAt,Forecast.CheckedAt);
-                    Field(g,"源数据时间 · "+FirstNonEmpty(sourceTime,"未提供"),16,new Rectangle(source.X+16,source.Y+122,source.Width-32,28),false,muted);
+                    }
+                    string sourceTime=FirstNonEmpty(Forecast.Collected,Forecast.CheckedAt);
+                    if(showSource || narrow || innerW<560){
+                    Field(g,"查询 · "+FirstNonEmpty(Forecast.FetchedAt,"未知"),16,new Rectangle(source.X+16,source.Bottom-67,source.Width-32,28),false,muted);
+
+                    Field(g,"采集 · "+FirstNonEmpty(sourceTime,"未提供"),16,new Rectangle(source.X+16,source.Bottom-36,source.Width-32,28),false,muted);
+                    }else{
+                        int half=(innerW-32)/2;
+                        Field(g,"采集  "+FirstNonEmpty(sourceTime,"未提供"),15,new Rectangle(innerX+16,y+41,half,28),false,muted);
+                        Field(g,"查询  "+FirstNonEmpty(Forecast.FetchedAt,"未知"),15,new Rectangle(innerX+16+half,y+41,half,28),false,muted);
+                    }
                     y=source.Bottom+12;
                 }
 
+                if(explainHeight>0){
                 Rectangle explain=new Rectangle(innerX,y,innerW,explainHeight);Glass(g,explain,18,Color.FromArgb(108,theme.PanelTop),theme.Rim);
                 Label(g,"说明",18,new Rectangle(explain.X+16,explain.Y+9,explain.Width-32,27),true,Color.White,false);
                 WrappedField(g,"这里显示公开消息，不是你的账号额度。个人额度请在主界面刷新额度。",16,new Rectangle(explain.X+16,explain.Y+38,explain.Width-32,explain.Height-47),false,Color.White);
+                }
                 hitClip=null;g.Restore(saved);
                 if(forecastScrollMax>0)DrawScrollAffordance(g,view,contentHeight,forecastScroll,forecastScrollMax,theme);
             }
@@ -721,7 +778,7 @@ namespace CodexAccountDock
             internal bool ActionHitsDoNotOverlap()
             {
                 string[] actions={"close","refresh","ip","forecast","more","ipSource","source","ipPure","cleanIp","providerWeb","copyIp"};
-                List<Hit> active=hits.Where(hit=>actions.Contains(hit.Kind)).ToList();
+                List<Hit> active=hits.Where(hit=>actions.Contains(hit.Kind) || hit.Kind.StartsWith("history")).ToList();
                 for(int i=0;i<active.Count;i++)for(int j=i+1;j<active.Count;j++)if(Rectangle.Intersect(active[i].Box,active[j].Box).Width>0 && Rectangle.Intersect(active[i].Box,active[j].Box).Height>0)return false;
                 return true;
             }
@@ -799,6 +856,13 @@ namespace CodexAccountDock
                         Invalidate();
                     }
                     else if(hit.Kind=="providerWeb"){try{Process.Start(new ProcessStartInfo(IpProvider==1?"https://ippure.com/":IpProvider==2?"https://cleanip.io/":"https://ip.net.coffee/gpt/"){UseShellExecute=true});}catch{}}
+                    else if(hit.Kind.StartsWith("history")){
+                        int index;
+                        if(int.TryParse(hit.Kind.Substring(7),out index) && index>=0 && index<Forecast.History.Count){
+                            string url=Forecast.History[index].Url;
+                            if(ResetFeed.IsSafeSource(url))try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch{}
+                        }
+                    }
                     else if(hit.Kind=="source" && ResetFeed.IsSafeSource(Forecast.SourceUrl)){try{Process.Start(new ProcessStartInfo(Forecast.SourceUrl) {UseShellExecute=true});}catch{}}
                     else if(!string.IsNullOrEmpty(hit.Tip))tooltip.Show(hit.Tip,this,e.Location,12000);
                     return;
@@ -979,6 +1043,27 @@ namespace CodexAccountDock
                         test.Size=new Size(720,860);test.Canvas.DiagnosticKey(Keys.Home);test.Update();Application.DoEvents();
                         if(!test.Canvas.HitBounds() || !test.Canvas.ActionHitsDoNotOverlap() || test.Canvas.HasHit("source"))throw new Exception("Empty forecast source/time state");
                         Shot(test,"reset-forecast-empty-720x860.png");
+                        var fixture=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {data=new {
+                            monitor=new {status="healthy"},events=Enumerable.Range(0,7).Select(i=>new {
+                                id=i.ToString(),status="confirmed",type=i==1?"reset_credit":"direct_reset",
+                                title=i==1?"重置卡已核实部分账户到账":"额度重置已核实部分账户到账",
+                                confirmedAt=DateTimeOffset.Now.AddDays(-7+i).ToString("o"),
+                                posts=new[]{new {url=i==5?"file:///invalid":"https://example.com/post"}}
+                            }).ToArray()}});
+                        var history=ResetFeed.Parse(fixture,DateTimeOffset.Now);
+                        if(history.HasAnnouncement || history.History.Count!=5 || history.History[0].Id!="6" ||
+                            history.History[1].Url!="" || history.Channel!="监测正常")throw new Exception("History ordering and safe URLs");
+                        test.Canvas.Forecast=history;
+                        foreach(Size size in new[]{new Size(320,300),new Size(384,520),new Size(720,860)}){
+                            test.Size=size;
+                            foreach(Keys key in new[]{Keys.Home,Keys.End}){
+                                test.Canvas.DiagnosticKey(key);test.Canvas.Refresh();Application.DoEvents();
+                                if(!test.Canvas.HitBounds() || !test.Canvas.ActionHitsDoNotOverlap())throw new Exception("History bounds");
+                                if(size.Width==720 && key==Keys.Home && !test.Canvas.HasHit("history0"))throw new Exception("Latest source");
+                                Shot(test,"reset-history-"+size.Width+"-"+key+".png");
+                            }
+                        }
+                        test.Size=new Size(720,860);test.Canvas.DiagnosticKey(Keys.Home);
 
                         await test.RefreshNow();
                         if(ResetCanvas.ForecastState(test.Canvas.Forecast)!="预告已过期" || !test.Canvas.Forecast.WindowExpired)throw new Exception("Expired forecast state");
@@ -1020,7 +1105,7 @@ namespace CodexAccountDock
                         pending=test.RefreshNow();await Task.Delay(40);test.Close();
                         if(await Task.WhenAny(pending,Task.Delay(1000))!=pending)throw new Exception("Close cancellation");
                         if((store.Settings.Accounts??new List<AccountMeta>()).Count!=0)throw new Exception("IP UI mutated accounts");
-                        Console.WriteLine("RESET_REMINDER_OK forecast_first unified_theme_colors clear_states=unread,empty,announced,inferred,expired,stale,failed,cancelled source_and_query_times responsive_scroll ip_native purity_cards manual_only preserve_failure cancel_tab hide_show close keyboard_scroll more_button hit_bounds no_action_overlap widths=320x300,384x520,720x860,320x1200 forecast_themes=heritage,summer,autumn ip_themes=summer,autumn,winter provider_pages=ippure,cleanip screenshots=34 offline_fakes no_account_mutation no_network");code=0;
+                        Console.WriteLine("RESET_REMINDER_OK forecast_first unified_theme_colors clear_states=unread,empty,announced,inferred,expired,stale,failed,cancelled source_and_query_times responsive_scroll ip_native purity_cards manual_only preserve_failure cancel_tab hide_show close keyboard_scroll more_button hit_bounds no_action_overlap widths=320x300,384x520,720x860,320x1200 forecast_themes=heritage,summer,autumn ip_themes=summer,autumn,winter provider_pages=ippure,cleanip screenshots=40 offline_fakes no_account_mutation no_network");code=0;
                     }
                     catch(Exception ex){Console.WriteLine("RESET_REMINDER_FAILED "+ex);}
                     finally{try{ThemeSelection.Select(originalTheme,false);}catch{}test.Close();}

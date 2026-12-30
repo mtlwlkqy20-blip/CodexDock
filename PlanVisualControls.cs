@@ -23,8 +23,14 @@ namespace CodexAccountDock
             try
             {
                 graphics.TranslateTransform(-origin.X,-origin.Y);
-                if(frame!=null)frame.PaintBackdropFrame(graphics,Point.Empty);
-                else
+                IPlanScrollFrame scroll=null;
+                for(Control p=control.Parent;p!=null && p!=root;p=p.Parent){
+                    var candidate=p as IPlanScrollFrame;
+                    if(candidate!=null && candidate.IsScrollSurface){scroll=candidate;break;}
+                }
+                bool cached=scroll!=null && scroll.DrawScrollFrame(graphics,root);
+                if(!cached && frame!=null)frame.PaintBackdropFrame(graphics,Point.Empty);
+                else if(!cached)
                 {
                     GlassBackdrop.DrawReferenceBackground(graphics,new Rectangle(Point.Empty,root.ClientSize),false);
                     IPlanBackdropLayer rootLayer=root as IPlanBackdropLayer;
@@ -53,7 +59,7 @@ namespace CodexAccountDock
                     if(replay!=null)
                     {
                         replay.IntersectPlanBackdropViewport(graphics,bounds);
-                        replay.PaintPlanBackdropUnderlay(graphics,bounds);
+                        if(!cached || !ReferenceEquals(parent,scroll))replay.PaintPlanBackdropUnderlay(graphics,bounds);
                     }
                     else layer.PaintPlanBackdropLayer(graphics,bounds);
                 }
@@ -80,6 +86,11 @@ namespace CodexAccountDock
         }
     }
 
+    internal interface IPlanScrollFrame
+    {
+        bool IsScrollSurface {get;}
+        bool DrawScrollFrame(Graphics g,Control root);
+    }
     internal interface IPlanBackdropFrame
     {
         void PaintBackdropFrame(Graphics graphics,Point origin);
