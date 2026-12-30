@@ -884,17 +884,37 @@ namespace CodexAccountDock
         }
         private float CardsStart {get{return SingleAccount?348:365;}}
         private float CardsEnd {get{return CardsStart+VisibleOrder.Skip(pageIndex*2).Take(2).Sum(a=>MeasuredCardHeight(a)+10)+(store.Settings.Accounts.Count==0?150:0);}}
+        private float FooterHeight {
+            get {
+#if NO_DESKTOP_PET
+                // CardsEnd already includes 10 units below the last card.
+                return SingleAccount ? 7 : 57;
+#else
+                return SingleAccount ? 77 : 117;
+#endif
+            }
+        }
         private float PageHeight {
             get {
-                if(store.Settings.Accounts.Count==0)return CardsEnd+77;
+#if NO_DESKTOP_PET
+                if(SingleAccount)return CardsEnd+FooterHeight;
+                // Reserve the tallest pair across pages so paging never moves the controls.
+                float content=0;
+#else
+                if(store.Settings.Accounts.Count==0)return CardsEnd+FooterHeight;
                 // Preserve the previous full two-card window height.
                 float content=2*(191+2*MeterHeight+10);
+#endif
                 var ordered=VisibleOrder;
                 for(int i=0;i<ordered.Count;i+=2){
                     float pair=ordered.Skip(i).Take(2).Sum(a=>MeasuredCardHeight(a)+10);
                     content=Math.Max(content,pair);
                 }
+#if NO_DESKTOP_PET
+                return CardsStart+content+10+FooterHeight;
+#else
                 return 327+content+117;
+#endif
             }
         }
         internal int ArtHeight {get{return (int)Math.Ceiling(PageHeight*ReferenceFactor);}}
@@ -993,7 +1013,7 @@ namespace CodexAccountDock
                 float y=CardsStart;string active=store.ActiveId();var accounts=VisibleOrder;
                 if(accounts.Count==0)MText(g,"添加账号，开始使用",26,new RectangleF(40,y,640,120),white,true,StringAlignment.Center);
                 for(int i=pageIndex*2;i<Math.Min(accounts.Count,pageIndex*2+2);i++){MeasuredCard(g,accounts[i],i,y,accounts[i].Id==active);y+=MeasuredCardHeight(accounts[i])+10;}
-                y=PageHeight-(SingleAccount?77:117);
+                y=PageHeight-FooterHeight;
                 if(!SingleAccount){MButton(g,new RectangleF(200,y+8,106,31),"‹ 上一页","page-prev",null,null,pageIndex>0);MText(g,(pageIndex+1)+" / "+PageCount,23,new RectangleF(316,y+3,100,40),white,true,StringAlignment.Center);MButton(g,new RectangleF(423,y+8,107,31),"下一页 ›","page-next",null,null,pageIndex<PageCount-1);y+=40;}
 #if !NO_DESKTOP_PET
                 var pet=new RectangleF(25,y+10,674,50);MGlass(g,pet,true);DrawPetPortrait(g,new RectangleF(44,y+11,48,48));MText(g,"Codex 桌宠",22,new RectangleF(99,y+10,480,50),white);MText(g,"›",29,new RectangleF(654,y+10,30,50),white);HitBox(pet,"desktop-pet",null);
