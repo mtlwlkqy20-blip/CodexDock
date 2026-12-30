@@ -732,7 +732,7 @@ namespace CodexAccountDock
 
         public void BeginQuotaRefresh(AccountMeta[] accounts)
         {
-            refreshStates.Clear(); refreshFinished=false; refreshSaved=true; quotaSupplement=false;
+            refreshStates.Clear(); refreshFinished=false; refreshSaved=true;
             foreach(AccountMeta account in accounts) refreshStates[account.Id]="waiting";
             UpdateQuotaFeedback();
         }
@@ -745,12 +745,21 @@ namespace CodexAccountDock
 
         public void FinishQuotaRefresh(bool saved)
         {
-            refreshFinished=true; refreshSaved=saved; quotaSupplement=false;
+            refreshFinished=true; refreshSaved=saved;
             UpdateQuotaFeedback();
         }
 
-        private bool quotaSupplement;
-        public void BeginQuotaSupplement(){quotaSupplement=true;UpdateQuotaFeedback();}
+        internal void RefreshDetails()
+        {
+            detail.Invalidate();
+            foreach(AccountRow row in list.Controls.OfType<AccountRow>())row.Invalidate();
+            if(referenceSurface!=null)referenceSurface.RefreshView();
+        }
+        internal void SupplementSaveFailed()
+        {
+            refreshSaved=false;
+            UpdateQuotaFeedback();
+        }
 
         private void UpdateQuotaFeedback()
         {
@@ -759,7 +768,7 @@ namespace CodexAccountDock
             int pending=refreshStates.Values.Count(delegate(string state){return state=="partial";});
             int total=refreshStates.Count;
             refreshSummary.Text=total==0 ? "没有已登记账号，请先添加或登记当前账号" :
-                (refreshFinished ? "本次完成" : quotaSupplement ? "额度查询完成 · 补充账号信息中" : "正在查额度 "+(ok+pending+failed)+"/"+total)+"  ·  成功 "+ok+(pending>0?"  ·  待刷新 "+pending:"")+"  ·  失败 "+failed;
+                (refreshFinished ? "额度查询完成" : refreshStates.ContainsValue("retrying") ? "正在重试" : "正在查额度 "+(ok+pending+failed)+"/"+total)+"  ·  成功 "+ok+(pending>0?"  ·  待刷新 "+pending:"")+"  ·  失败 "+failed;
             if(refreshFinished && !refreshSaved) refreshSummary.Text+="  ·  保存失败";
             foreach(AccountRow row in list.Controls.OfType<AccountRow>())
             {
@@ -1889,10 +1898,11 @@ namespace CodexAccountDock
             bool cached=Palette.HasAnyQuota(account);
             if(refreshState=="waiting") return "等待更新 · 尚未轮到此账号";
             if(refreshState=="updating") return "正在更新 · 查询此账号额度…";
+            if(refreshState=="retrying") return "临时连接失败 · 正在重试一次";
             if(account.LastError==DockContext.PlanUpdatedQuotaUnavailable)
                 return "已更新为 "+(string.IsNullOrWhiteSpace(account.Plan)?"官方方案":account.Plan.ToUpperInvariant())+" · 额度待刷新";
             if(refreshState=="success") return "更新成功 · "+Palette.Updated(account).Split(' ').Last();
-            if(refreshState=="failed") return "更新失败 · "+(cached?"保留上次额度":"暂无额度数据");
+            if(refreshState=="failed") return QuotaPolicy.Caption(account.LastError)+" · "+(cached?"保留上次额度":"暂无额度数据");
             if(!string.IsNullOrEmpty(account.LastError)) return "! 上次更新失败 · "+(cached?"仍为上次额度":"暂无可用额度数据");
             return string.IsNullOrEmpty(account.LastQuotaAt)?"尚未查询 · 点击上方刷新额度":"上次更新 "+Palette.Updated(account)+" · 缓存记录";
         }

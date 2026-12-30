@@ -16,6 +16,10 @@ CodexDock 将多账号切换、额度与订阅查询、本地会话和项目入�
 
 ## 账号工作台
 
+**3.0.5 r7 · 额度与错峰计划**　最多同时刷新 8 个账号。先显示额度，再在后台读取订阅、重置卡与已授权的 Token 统计。临时连接故障或超时最多重试一次。登录失效、权限不足或限流会单独提示。
+
+在「错峰计划 → 本轮发送预览」点击「额度不足」，可查看预计恢复时间。若已明确返回恢复时间且当天有空档，可确认延后这一次，也可在执行前取消。后续轮次保持不变。超时或结果未知时不会自动补发。
+
 **3.0.5 r6 · 打开账号总览**　双击桌面快捷方式或 CodexDock.exe 即可打开主界面。程序已在托盘运行时，会唤出原窗口。窗口最小化或移到屏幕外时会恢复到可见区域。连续双击只保留一个实例。登录 Windows 时仍静默启动。
 
 **搜索与备注**　在主界面按 **Ctrl + F**，按邮箱、备注或方案筛选账号。点击可见行时列表保持原位，悬停可查看完整邮箱。按 **Ctrl + S** 保存备注，双击账号可定位到卡片，登录状态保持不变。切换时选择继续编辑会保留当前草稿。此次也改善了 IP 查询、AI 日报和 AI 小铺在小窗口中的显示与滚动。
@@ -102,7 +106,7 @@ v3.0.5 的 **软件设置** 集中管理开机自启、外观、检查更新和�
 | **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Standard-portable.zip) |
 | **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexDock/releases/download/v3.0.5/CodexDock-v3.0.5-Pet-portable.zip) |
 
-**从 3.0.5 r1 至 r5 升级**　打开「软件设置 → 更新与维护 → 检查更新」，下载并安装 **3.0.5 r6**。如果当前只显示 3.0.5、没有修订号，请备份 `data`，从托盘退出后手动下载对应版本，覆盖到原目录。
+**从 3.0.5 r1 至 r6 升级**　打开「软件设置 → 更新与维护 → 检查更新」，下载并安装 **3.0.5 r7**。如果当前只显示 3.0.5、没有修订号，请备份 `data`，从托盘退出后手动下载对应版本，覆盖到原目录。
 
 Pet 版的安装版与便携版均包含白龙桌宠 1.9.0 轻量安装器，完整安装或解压后，点击 **Codex 桌宠 → 安装内置桌宠** 完成安装与自动关联。各文件的 SHA256 见发行页中的 `SHA256SUMS.txt`，可用于核对下载是否完整。
 

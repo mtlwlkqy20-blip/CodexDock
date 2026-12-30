@@ -62,8 +62,14 @@ namespace CodexAccountDock
             if(command.StartsWith("tab:")){SelectedTab=int.Parse(command.Substring(4));return;}
             if(busy)return;
             if(command.StartsWith("program:")){programIndex=int.Parse(command.Substring(8));eligibility=null;invitationText="类型已更改，请重新读取资格。";canvas.ResetScroll();return;}
-            if(command=="auto"){store.Settings.SubscriptionReadConsent=!AutoRead;store.Save();canvas.Invalidate();return;}
-            if(command=="subscription")await Work(async delegate{try{await AccountOnlineClient.RefreshSubscription(store,Account,cancel.Token);}finally{store.Save();}});
+            if(command=="auto"){store.Settings.SubscriptionReadConsent=!AutoRead;foreach(var a in store.Settings.Accounts)a.SubscriptionGeneration++;store.Save();canvas.Invalidate();return;}
+            if(command=="subscription")await Work(async delegate{
+                var target=Account;
+                target.SubscriptionGeneration++;
+                target.ReadingSubscription=true;
+                try{await AccountOnlineClient.RefreshSubscription(store,target,cancel.Token);}
+                finally{target.ReadingSubscription=false;target.SubscriptionGeneration++;store.Save();}
+            });
             else if(command=="eligibility-auth")await ReadInvites();
             else if(command=="send")await SendInvite();
             else if(command=="models")await Work(async delegate{modelText=await Task.Run(()=>ModelEvidence.ReadRecentCodex());canvas.ResetScroll();});

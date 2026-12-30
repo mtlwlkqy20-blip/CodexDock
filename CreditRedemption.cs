@@ -265,6 +265,7 @@ namespace CodexAccountDock
                 try{if(!EnsureNetworkConsent()){ui.Home("未允许联网核对，未提交兑换。");return;}}
                 catch{ui.Home("授权设置保存失败，未提交兑换。");return;}
             }
+            CancelSupplement(a);
             redeeming=true;
             ui.SetWorking(confirm?"正在复核并提交，请勿重复操作…":"正在核对账号和额度，不会使用重置卡…");
             bool sent=false;

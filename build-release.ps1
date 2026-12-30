@@ -60,6 +60,8 @@ $requiredInputs = @(
     'BackgroundDiagnostics.cs',
     'AppTypography.cs',
     'AccountUsageClient.cs',
+    'QuotaRefresh.cs',
+    'StaggerRecovery.cs',
     'CreditRedemption.cs',
     'IpQueryClient.cs',
     'AccountOnlineTools.cs',
@@ -185,6 +187,8 @@ $mainArguments = @(
     (Join-Path $projectRoot 'ThemeSelection.cs'),
     (Join-Path $projectRoot 'AppTypography.cs'),
     (Join-Path $projectRoot 'AccountUsageClient.cs'),
+    (Join-Path $projectRoot 'QuotaRefresh.cs'),
+    (Join-Path $projectRoot 'StaggerRecovery.cs'),
     (Join-Path $projectRoot 'CreditRedemption.cs'),
     (Join-Path $projectRoot 'IpQueryClient.cs'),
     "/resource:$(Join-Path $projectRoot 'assets\background.jpg'),CodexAccountDock.Background.jpg"

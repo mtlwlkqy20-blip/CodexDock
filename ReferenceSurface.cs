@@ -1069,7 +1069,8 @@ namespace CodexAccountDock
             }
             MLine(g,left,foot-5,x+w-22,foot-5);
             string state=owner.ReferenceRefreshState(a.Id);bool failed=state=="failed"||(state!="success"&&!string.IsNullOrEmpty(a.LastError));MCheck(g,left-5,foot+7,failed);
-            string status=state=="updating"?"正在刷新…":state=="waiting"?"等待刷新":failed?"刷新失败 · 保留记录":"上次更新 "+TimeOnly(a);
+            string status=state=="retrying"?"正在重试…":state=="updating"?"正在刷新…":state=="waiting"?"等待刷新":failed?QuotaPolicy.Caption(a.LastError)+(Palette.HasAnyQuota(a)?" · 旧值":""):"上次更新 "+TimeOnly(a);
+            if(failed && !string.IsNullOrEmpty(a.LastError))resetTips.Add(Tuple.Create(new RectangleF(left*ReferenceFactor,foot*ReferenceFactor,173*ReferenceFactor,35*ReferenceFactor),a.LastError+(Palette.HasAnyQuota(a)?"\r\n上次成功 "+TimeOnly(a):"")));
             MText(g,status,17,new RectangleF(left+28,foot,145,35),white);
             if(owner.ReferenceDetailed){MLine(g,left+173,foot+10,left+173,foot+24);MText(g,a.ResetCredits<0?"重置待查询":"可重置 "+a.ResetCredits+" 次",18,new RectangleF(left+186,foot,100,35),white);MLine(g,left+290,foot+10,left+290,foot+24);}
             var details=owner.ReferenceDetailed?new RectangleF(left+300,foot,125,35):new RectangleF(left+165,foot,w-370,35);MText(g,owner.ReferenceDetailed?"重置卡 ›":date,17,details,white,true,StringAlignment.Center);HitBox(details,owner.ReferenceDetailed?"reset-credits":"tools",a);
@@ -1229,7 +1230,8 @@ namespace CodexAccountDock
             RectangleF strip=new RectangleF(68,y+222,888,60);
             using(GraphicsPath path=Round(strip,17))using(LinearGradientBrush fill=new LinearGradientBrush(strip,Color.FromArgb(175,failed?Color.FromArgb(176,74,97):look.SuccessTop),Color.FromArgb(150,failed?Color.FromArgb(128,69,99):look.SuccessBottom),0f))using(Pen rim=new Pen(Color.FromArgb(195,failed?Color.LightPink:look.Rim),1.3f)){g.FillPath(fill,path);g.DrawPath(rim,path);}
             StatusIcon(g,90,y+237,failed,30);
-            string result=planPending?"已更新为 "+plan+" · 额度待刷新":failed?"更新失败 · "+(cached?"保留上次额度":"暂无额度数据"):state=="updating"?"正在更新…":state=="waiting"?"等待更新":(state=="success"?"更新成功 · ":"上次更新 · ")+TimeOnly(a);
+            string result=state=="retrying"?"正在重试…":state=="updating"?"正在更新…":state=="waiting"?"等待更新":planPending?"已更新为 "+plan+" · 额度待刷新":failed?QuotaPolicy.Caption(a.LastError)+" · "+(cached?"保留上次额度":"暂无额度数据"):(state=="success"?"更新成功 · ":"上次更新 · ")+TimeOnly(a);
+            if(failed && !string.IsNullOrEmpty(a.LastError))resetTips.Add(Tuple.Create(strip,a.LastError));
             var parts=new List<string>{result};
             if(planPending)parts.Add("额度不可用 · 请稍后刷新");
             else if(failed)parts.Add(cached?"上次成功 "+TimeOnly(a):"额度未知 · 请稍后刷新");

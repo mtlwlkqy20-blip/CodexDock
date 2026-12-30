@@ -298,6 +298,10 @@ namespace CodexAccountDock
 
     internal sealed class AccountMeta
     {
+        // Runtime-only fences for in-flight reads. These are not saved in metadata.
+        internal int ReadGeneration;
+        internal int SubscriptionGeneration;
+        internal bool ReadingSubscription;
         public string Id = "";
         public string Email = "";
         public string Plan = "";
@@ -369,7 +373,8 @@ namespace CodexAccountDock
 
     internal static class JsonUtil
     {
-        public static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer();
+        [ThreadStatic] private static JavaScriptSerializer serializer;
+        public static JavaScriptSerializer Serializer {get{return serializer ?? (serializer=new JavaScriptSerializer());}}
 
         public static Dictionary<string, object> Dict(object value)
         {
@@ -540,6 +545,7 @@ namespace CodexAccountDock
                 meta.AddedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                 Settings.Accounts.Add(meta);
             }
+            meta.ReadGeneration++;
             ApplyImportedIdentity(meta, identity);
             File.WriteAllBytes(AccountFile(meta.Id), AuthCodec.Protect(raw));
             Save();
@@ -681,7 +687,7 @@ namespace CodexAccountDock
         private static HttpClient CreateClient(byte[] raw)
         {
             AuthIdentity identity = AuthCodec.Parse(raw);
-            var client = new HttpClient();
+            var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false });
             client.Timeout = Timeout.InfiniteTimeSpan;
             client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + identity.AccessToken);
             client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "codex-cli");
@@ -690,25 +696,25 @@ namespace CodexAccountDock
             return client;
         }
 
-        public static async Task<QuotaResult> FetchAsync(byte[] raw)
+        public static async Task<QuotaResult> FetchAsync(byte[] raw, int timeoutMs)
         {
             using (HttpClient client = CreateClient(raw))
             {
-                string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/usage").ConfigureAwait(false);
+                string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/usage", timeoutMs, CancellationToken.None).ConfigureAwait(false);
                 return ParseResponse(json);
             }
         }
 
-        public static async Task<QuotaResult> FetchCreditsAsync(byte[] raw)
+        public static async Task<QuotaResult> FetchCreditsAsync(byte[] raw, CancellationToken cancellation)
         {
             using (HttpClient client = CreateClient(raw))
             {
-                string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits").ConfigureAwait(false);
+                string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", 12000, cancellation).ConfigureAwait(false);
                 return new QuotaResult { ResetCredits=ParseResetCredits(json), ResetCreditDetails=ResetCreditInfo.Parse(json) };
             }
         }
 
-        private static async Task<string> GetLimitedStringAsync(HttpClient client, string url)
+        private static async Task<string> GetLimitedStringAsync(HttpClient client, string url, int timeoutMs, CancellationToken cancellation)
         {
             return await RunWithHardDeadlineAsync(async delegate(CancellationToken token)
             {
@@ -716,18 +722,20 @@ namespace CodexAccountDock
                 using (HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 using (CancellationTokenRegistration closeResponse = token.Register(delegate { try { response.Dispose(); } catch { } }))
                 {
-                    response.EnsureSuccessStatusCode();
+                    if (!response.IsSuccessStatusCode)
+                        throw new QuotaHttpError((int)response.StatusCode, response.Headers.Contains("Retry-After"));
                     if (response.Content.Headers.ContentLength.HasValue && response.Content.Headers.ContentLength.Value > MaxResponseBytes)
                         throw new InvalidDataException("额度响应过大");
                     using (Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         return await ReadWithCancellationDisposalAsync(stream, token).ConfigureAwait(false);
                 }
-            }, 20000).ConfigureAwait(false);
+            }, timeoutMs, cancellation).ConfigureAwait(false);
         }
 
-        private static async Task<T> RunWithHardDeadlineAsync<T>(Func<CancellationToken, Task<T>> action, int milliseconds)
+        private static async Task<T> RunWithHardDeadlineAsync<T>(Func<CancellationToken, Task<T>> action, int milliseconds, CancellationToken cancellation=default(CancellationToken))
         {
-            CancellationTokenSource deadline = new CancellationTokenSource();
+            cancellation.ThrowIfCancellationRequested();
+            CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             Task<T> work;
             try { work = action(deadline.Token); }
             catch { deadline.Dispose(); throw; }
@@ -740,6 +748,7 @@ namespace CodexAccountDock
                     if (finished.IsFaulted) { var ignored = finished.Exception; }
                     deadline.Dispose();
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                cancellation.ThrowIfCancellationRequested();
                 throw new TimeoutException("额度查询超时");
             }
             try { return await work.ConfigureAwait(false); }
@@ -1011,6 +1020,7 @@ namespace CodexAccountDock
                 foreach(var account in store.Settings.Accounts)account.SubscriptionRead=new SubscriptionSnapshot{ExpiresAtUtc="2026-11-21T11:41:00Z",HasActiveSubscription=true};
             }
             popup = new AccountPopup(this, store);
+            popup.FormClosed += delegate { StopSupplements(); };
             if(!transient) StaggerPlan.Initialize(store);
 
             Icon extracted = null;
@@ -1429,44 +1439,27 @@ namespace CodexAccountDock
             AccountMeta[] snapshot=SelectRefreshTargets(store.Settings.Accounts,targetId);
             popup.BeginQuotaRefresh(snapshot);
             bool saved=false;
-            var creditTargets=new HashSet<string>();
+            var batch=BeginSupplementBatch(snapshot);
             try
             {
             using(var quotaGate=new SemaphoreSlim(8))
-                await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
+                await Task.WhenAll(snapshot.Select(async (meta,index) => {
                     await quotaGate.WaitAsync();
                     try {
-                        await RefreshAccountAsync(meta,async delegate {
-                            byte[] raw=store.LoadRaw(meta);
-                            try{return await QuotaClient.FetchAsync(raw);}
-                            finally{Array.Clear(raw,0,raw.Length);}
+                        await RefreshAccountAsync(meta,delegate {
+                            return QuotaPolicy.ReadAsync(
+                                timeout => ReadQuotaAsync(meta,timeout),
+                                () => popup.SetQuotaRefreshState(meta.Id,"retrying"),index+1);
                         },delegate(string id,string state) {
-                            if(state=="success" && !Palette.IsFree(meta))creditTargets.Add(id);
+                            if(state=="success")batch[index].Succeeded=true;
+                            if(state=="partial" || state=="failed" || state=="success")
+                                QuotaPolicy.Record("result",index+1,1,batch[index].Elapsed.ElapsedMilliseconds,state);
                             popup.SetQuotaRefreshState(id,state);
                         });
                     }
                     finally { quotaGate.Release(); }
                 }));
             store.Save();
-            popup.Rebuild();
-            bool token=store.Settings.AccountUsageConsent;
-            bool subscription=store.Settings.SubscriptionReadConsent;
-            if(snapshot.Length>0 && (token || subscription || creditTargets.Count>0))
-            {
-                popup.BeginQuotaSupplement();
-                using(var detailsGate=new SemaphoreSlim(2))
-                await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
-                    await detailsGate.WaitAsync();
-                    try {
-                        var details=new List<Task>();
-                        if(creditTargets.Contains(meta.Id))details.Add(RefreshResetCreditsAsync(meta));
-                        if(token)details.Add(RefreshAccountTokensAsync(meta));
-                        if(subscription)details.Add(RefreshSubscriptionQuietlyAsync(meta));
-                        await Task.WhenAll(details);
-                    } finally { detailsGate.Release(); }
-                }));
-                store.Save();
-            }
             saved=true;
             if (userInitiated && store.Settings.Accounts.Count == 0) MessageBox.Show("请先登记账号。", "Codex 账号", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -1480,6 +1473,7 @@ namespace CodexAccountDock
                 popup.SetBusy(false);
                 popup.FinishQuotaRefresh(saved);
                 popup.Rebuild();
+                FinishPrimaryBatch(batch,saved);
             }
         }
 
@@ -1553,7 +1547,7 @@ namespace CodexAccountDock
                     throw new FormatException("额度数据不完整");
                 }
             }
-            catch(Exception ex) { meta.LastError=FriendlyNetworkError(ex); }
+            catch(Exception ex) { meta.LastError=QuotaPolicy.Explain(ex); }
             report(meta.Id,success?"success":"failed");
         }
 
@@ -1574,38 +1568,6 @@ namespace CodexAccountDock
         private static void ClearMonthlyCache(AccountMeta meta)
         {meta.MonthlyRemaining=-1;meta.MonthlyResetAt=0;meta.HasMonthlyLimit=false;}
 
-        private async Task RefreshResetCreditsAsync(AccountMeta meta)
-        {
-            byte[] raw=null;
-            try
-            {
-                raw=store.LoadRaw(meta);
-                QuotaResult result=await QuotaClient.FetchCreditsAsync(raw);
-                if(result.ResetCredits<0)return;
-                meta.ResetCredits=result.ResetCredits;
-                meta.ResetCreditDetails=result.ResetCreditDetails;
-            }
-            catch { }
-            finally{if(raw!=null)Array.Clear(raw,0,raw.Length);}
-        }
-
-        private async Task RefreshAccountTokensAsync(AccountMeta meta)
-        {
-            byte[] raw=null;
-            try
-            {
-                raw=store.LoadRaw(meta);
-                AccountUsageResult result=await AccountUsageClient.FetchAsync(raw,meta.Id,CancellationToken.None);
-                if(!result.LifetimeTokens.HasValue)throw new InvalidDataException("账号尚未提供累计Token");
-                meta.AccountLifetimeTokens=result.LifetimeTokens.Value;
-                meta.AccountTokenUpdatedAt=result.FetchedAtUtc;meta.AccountTokenError="";
-            }
-            catch(Exception){meta.AccountTokenError="账号累计Token暂未读取成功，保留上次记录";}
-            finally{if(raw!=null)Array.Clear(raw,0,raw.Length);}
-        }
-
-        private async Task RefreshSubscriptionQuietlyAsync(AccountMeta meta)
-        {try {await AccountOnlineClient.RefreshSubscription(store,meta,CancellationToken.None);}catch { }}
 
         private bool EnsureNetworkConsent()
         {
@@ -1617,15 +1579,6 @@ namespace CodexAccountDock
             return store.Settings.NetworkConsent;
         }
 
-        private static string FriendlyNetworkError(Exception ex)
-        {
-            if(ex is FormatException) return "返回数据不完整，请稍后重试";
-            if(ex is TaskCanceledException) return "请求超时，请稍后重试";
-            HttpRequestException http = ex as HttpRequestException;
-            if (http != null && http.Message.IndexOf("401", StringComparison.OrdinalIgnoreCase) >= 0) return "登录已过期，请重新登录";
-            if (http != null && http.Message.IndexOf("403", StringComparison.OrdinalIgnoreCase) >= 0) return "账号无权限或登录已失效";
-            return "额度暂时无法刷新";
-        }
 
         public async void SwitchAccount(AccountMeta target)
         {
@@ -1639,6 +1592,7 @@ namespace CodexAccountDock
             DialogResult answer = MessageBox.Show("将切换到：\n" + target.Email + "\n\n程序会先加密备份当前登录，然后重启 Codex。正在运行的任务会被中断。\n\n确定继续？", "确认切换", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
             if (switching) return;
+            CancelSupplements();
             switching = true;
             bool credentialsWritten = false;
             string restartMarker = Path.Combine(PortablePaths.SwitchHelpers, Guid.NewGuid().ToString("N"));
@@ -1837,6 +1791,7 @@ namespace CodexAccountDock
             if (MessageBox.Show("删除已登记账号：\n" + meta.Email + "\n\n这会删除该账号在本机中的加密副本。", "确认删除", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try
             {
+                CancelSupplement(meta);
                 StaggerPlan.RemoveAccountArtifacts(meta.Id);
                 store.Delete(meta);
                 popup.Rebuild();
@@ -2020,6 +1975,7 @@ namespace CodexAccountDock
         }
         private void Exit()
         {
+            StopSupplements();
             if(creditTimer!=null){creditTimer.Stop();creditTimer.Dispose();}
             DynamicBackground.Shutdown();
             StaggerPlan.Shutdown();
@@ -2851,6 +2807,7 @@ namespace CodexAccountDock
         {
             try
             {
+                DockContext.VerifyRefreshPolicy();
                 QuotaResult monthly100=QuotaClient.ParseResponse("{\"plan_type\":\"free\",\"spend_control\":{\"individual_limit\":{\"remaining_percent\":100,\"reset_at\":4102444800}}}");
                 if(!monthly100.HasMonthlyLimit || monthly100.MonthlyRemaining!=100 || monthly100.MonthlyResetAt!=4102444800 || monthly100.PrimaryRemaining!=-1 || monthly100.SecondaryRemaining!=-1)throw new Exception("spend monthly 100 parser");
                 QuotaResult monthly0=QuotaClient.ParseResponse("{\"plan_type\":\"free\",\"spend_control\":{\"individual_limit\":{\"remaining_percent\":0,\"reset_after_seconds\":3600}}}");
